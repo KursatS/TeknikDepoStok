@@ -19,3 +19,7 @@ Thumbs.db
 
 # Roborock katalog paketi (1 GB+ resim) - repoya girmez
 export/
+
+# Kamera modeli/indeksi (büyük, kamera-hazirla.bat ile oluşur) ve HTTPS sertifikası (gizli anahtar)
+models/
+cert/

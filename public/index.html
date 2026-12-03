@@ -10,15 +10,14 @@
 <header>
   <div class="brand">⚙ TeknikDepo</div>
   <div class="searchbox">
-    <input id="search" type="search" placeholder="PN veya parça adı ara…  (örn. 1234-AB, fırça, lidar)" autocomplete="off" autofocus>
+    <input id="search" type="search" placeholder="PN, parça adı veya model ara…  (örn. 09.01.4980, ana fırça, S8)" autocomplete="off">
     <div id="results" class="results" hidden></div>
   </div>
+  <button id="camBtn" class="btn cam" title="Kamerayla parça tanı">📷 Parça tanı</button>
   <nav id="tabs">
-    <button data-view="depo" class="active">Depo</button>
+    <button data-view="depo" class="active">Raflar</button>
     <button data-view="room">Oda (kuş bakışı)</button>
     <button data-view="parts">Parçalar</button>
-    <button data-view="moves">Hareketler</button>
-    <button data-view="low">Azalanlar <span id="lowBadge" class="badge" hidden></span></button>
   </nav>
   <label class="editswitch"><input type="checkbox" id="editMode"> Düzenleme modu</label>
   <a class="btn ghost" href="/api/backup" title="Veritabanını indir">Yedek al</a>
@@ -28,12 +27,11 @@
   <section id="view-depo"></section>
   <section id="view-room" hidden></section>
   <section id="view-parts" hidden></section>
-  <section id="view-moves" hidden></section>
-  <section id="view-low" hidden></section>
 </main>
 
 <div id="modal" class="modal" hidden><div class="panel" id="panel"></div></div>
 <div id="toast" class="toast" hidden></div>
 <script src="app.js"></script>
+<script src="camera.js"></script>
 </body>
 </html>

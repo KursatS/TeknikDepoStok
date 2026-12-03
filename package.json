@@ -1,0 +1,14 @@
+{
+  "name": "teknikdepo",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Robot süpürge yedek parça depo yer gösterici",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "kamera-indeks": "node --no-warnings tools/build-index.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.5.1"
+  }
+}
