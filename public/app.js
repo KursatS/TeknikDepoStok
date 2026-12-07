@@ -282,7 +282,7 @@ function switchView(v) {
   render();
   if (v === 'depo') applyHighlight(true);
 }
-function render() { ({ depo: renderDepo, room: renderRoom, parts: renderParts })[view](); }
+function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room: renderRoom, parts: renderParts })[view](); }
 
 // Depo sekmeleri (Raflar ve Oda görünümlerinin üstünde)
 function roomBar() {
@@ -1339,6 +1339,152 @@ function exportCsv() {
   toast(`Depoda yeri olan ${placed.length} parça dışa aktarıldı`);
 }
 
+// ---------- Sade (telefon) görünümü ----------
+// Telefonda otomatik açılır: büyük arama kutusu, sonuç listesi; parçaya dokununca yer tarifi + raf şeması + 3B görünüm.
+const urlUi = new URLSearchParams(location.search);
+if (urlUi.has('sade')) store.set('ui', 'sade'); else if (urlUi.has('tam')) store.set('ui', 'tam');
+let mobile = (store.get('ui', null) || (matchMedia('(max-width: 760px)').matches ? 'sade' : 'tam')) === 'sade';
+let mq = '', mPart = null, mFlown = null;
+function setUi(m) {
+  mobile = m; store.set('ui', m ? 'sade' : 'tam');
+  document.body.classList.toggle('mobile', mobile);
+  $('#view-mobile').hidden = !mobile;
+  if (!mobile) { mPart = null; for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view; }
+  window.scrollTo(0, 0);
+  render();
+  if (!mobile) window.Room3D?.reset(); // telefon görünümünde çekmeceye yaklaşılmıştı; depoyu ortala
+}
+
+// "G-4" gözünde "yukarıdan 2. sıra, soldan 3. çekmece" gibi yer tarifi
+function placeGuide(placeId) {
+  const pl = idx.place.get(placeId); if (!pl) return null;
+  const rid = roomOfPlace(placeId);
+  const roomName = S.rooms.length > 1 ? idx.room.get(rid)?.name : null;
+  if (pl.item_id) return { roomName, steps: ['Yerdeki işaretli alanda'] };
+  const cell = idx.cell.get(pl.cell_id), rk = idx.rack.get(cell?.rack_id);
+  if (!cell || !rk) return null;
+  const steps = [`${rk.name} rafı`];
+  if (cell.zone === 'top') steps.push('Rafın en üstünde');
+  else if (cell.zone === 'floor') steps.push('Rafın en altında, yerde');
+  else {
+    const a = [];
+    if (rk.ncols > 1) a.push(`soldan ${cell.c + 1}. sütun`);
+    if (rk.nrows > 1) a.push(`yukarıdan ${cell.r + 1}. kat`);
+    if (a.length) steps.push(cap(a.join(', ')));
+  }
+  if (cell.kind === 'open') steps.push('Açık rafta');
+  else {
+    const noun = cell.kind === 'drawer' ? 'çekmece' : 'kutu';
+    const rows = cell.layout.length || 1, inRow = cell.layout[pl.r] || 1;
+    if (rows > 1 && inRow > 1) steps.push(`Yukarıdan ${pl.r + 1}. sıra, soldan ${pl.c + 1}. ${noun}`);
+    else if (rows > 1) steps.push(`Yukarıdan ${pl.r + 1}. ${noun}`);
+    else if (inRow > 1) steps.push(`Soldan ${pl.c + 1}. ${noun}`);
+    else steps.push(cell.kind === 'drawer' ? 'Tek çekmece' : 'Kutunun içinde');
+  }
+  return { roomName, steps, cell, rk, pl };
+}
+const cap = (t) => t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
+
+// Rafın önden küçük şeması: bulunan göz turuncu
+function miniRack(rk, cell) {
+  const grid = h('div', { class: 'mrack-grid', style: `grid-template-columns:${rk.col_w.map((w) => w + 'fr').join(' ')};grid-template-rows:${rk.row_h.map((x) => x + 'fr').join(' ')}` });
+  for (let r = 0; r < rk.nrows; r++) for (let c = 0; c < rk.ncols; c++) {
+    const cl = idx.grid.get(`${rk.id}:${r}:${c}`);
+    grid.append(h('div', { class: 'mrack-c' + (cl && cl.id === cell.id ? ' hit' : ''), style: `grid-row:${r + 1};grid-column:${c + 1}` }, String(c * rk.nrows + r + 1)));
+  }
+  return h('div', { class: 'mrack' },
+    h('div', { class: 'mrack-zone' + (cell.zone === 'top' ? ' hit' : '') }, 'üst'),
+    grid,
+    h('div', { class: 'mrack-zone' + (cell.zone === 'floor' ? ' hit' : '') }, 'dip'),
+    h('div', { class: 'mcap' }, `${rk.name} rafı (önden)`));
+}
+// Gözün içi: çekmece/kutu dizilimi, bulunan çekmece turuncu
+function miniCell(cell, pl) {
+  if (cell.kind === 'open') return null;
+  const rows = cell.layout.map((n, r) => h('div', { class: 'mcell-row' },
+    Array.from({ length: n }, (_, c) => h('div', { class: 'mcell-c ' + cell.kind + (r === pl.r && c === pl.c ? ' hit' : '') }, cell.kind === 'drawer' ? rowLetter(r) + (c + 1) : String(c + 1)))));
+  return h('div', { class: 'mcell' }, h('div', { class: 'mcell-box' }, rows), h('div', { class: 'mcap' }, `${cellCode(cell)} içi`));
+}
+function locCard(placeId, note) {
+  const g = placeGuide(placeId);
+  return h('div', { class: 'mloc' },
+    note ? h('div', { class: 'mloc-note' }, note) : null,
+    h('div', { class: 'mloc-code' }, icon('pin'), locCode(placeId)),
+    g?.roomName ? h('div', { class: 'mloc-room' }, g.roomName) : null,
+    g ? h('ol', { class: 'mloc-steps' }, g.steps.map((t) => h('li', {}, t))) : null,
+    g?.cell ? h('div', { class: 'mloc-maps' }, miniRack(g.rk, g.cell), miniCell(g.cell, g.pl)) : null);
+}
+
+function mRow(p) {
+  const w = whereIs(p.id);
+  const first = w.own[0] ?? w.alt[0]?.place;
+  return h('button', { type: 'button', class: 'mres', onclick: () => openMPart(p) }, thumb(p, 52),
+    h('div', { class: 'mres-main' },
+      h('div', { class: 'mres-top' }, h('span', { class: 'pn' }, p.pn)),
+      h('div', { class: 'mres-name' }, p.name),
+      first != null ? h('div', { class: 'mres-where' + (w.own.length ? '' : ' alt') }, icon(w.own.length ? 'pin' : 'link'), (w.own.length ? '' : 'Alternatif: ') + locCode(first) + (w.own.length > 1 ? `  +${w.own.length - 1} yer` : ''))
+        : h('div', { class: 'mres-where none' }, 'Depoda yeri girilmemiş')));
+}
+function mList() {
+  const box = $('#mlist'); if (!box) return;
+  if (!mq.trim()) {
+    const rec = store.get('recent', []).map((id) => idx.part.get(id)).filter(Boolean);
+    box.replaceChildren(...(rec.length ? [h('div', { class: 'mhead' }, icon('clock'), 'Son aramalar'), ...rec.map(mRow)]
+      : [h('div', { class: 'mempty' }, 'PN, parça adı veya model yazın. Örn: 09.01.4980, ana fırça, S8')]));
+    return;
+  }
+  const list = matchParts(mq);
+  box.replaceChildren(...(list.length ? list.slice(0, 40).map(mRow) : [h('div', { class: 'mempty' }, 'Eşleşen parça yok')]),
+    list.length > 40 ? h('div', { class: 'mempty' }, `İlk 40 sonuç gösteriliyor (${list.length}). Aramayı daraltın.`) : null);
+}
+function openMPart(p) {
+  rememberSearch(p);
+  mPart = p.id; mFlown = null;
+  history.pushState({ mpart: p.id }, '');
+  document.activeElement?.blur();
+  renderMobile(); window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', (e) => { if (!mobile) return; mPart = e.state?.mpart ?? null; renderMobile(); });
+
+function renderMobile() {
+  const root = $('#view-mobile');
+  const p = mPart != null ? idx.part.get(mPart) : null;
+  const top = h('div', { class: 'mtop' },
+    p ? h('button', { type: 'button', class: 'btn ghost mback', onclick: () => history.back() }, h('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>' }), 'Geri')
+      : h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'TD'), h('span', { class: 'brand-name' }, 'TeknikDepo')),
+    h('span', { class: 'grow' }),
+    h('button', { type: 'button', class: 'btn ghost small', onclick: () => setUi(false) }, 'Tam görünüm'));
+  if (!p) {
+    const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'PN veya parça adı', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+    const clr = h('button', { type: 'button', class: 'mclear', 'aria-label': 'Temizle', hidden: !mq, onclick: () => { mq = ''; inp.value = ''; clr.hidden = true; mList(); inp.focus(); } }, icon('x'));
+    inp.addEventListener('input', () => { mq = inp.value; clr.hidden = !mq; mList(); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const m = matchParts(mq); if (m.length === 1) openMPart(m[0]); else inp.blur(); } });
+    root.replaceChildren(top, h('div', { class: 'msearch' }, icon('search'), inp, clr),
+      h('div', { id: 'mlist', class: 'mlist' }));
+    mList();
+    return;
+  }
+  const w = whereIs(p.id);
+  const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null))
+    : w.alt.length ? w.alt.slice(0, 3).map((a) => locCard(a.place, `Bu parça depoda yok. Yerine geçen: ${a.part.pn}`))
+    : [h('div', { class: 'mempty' }, 'Bu parçanın depoda yeri girilmemiş.')];
+  const hits = new Set(w.own.length ? w.own : w.alt.map((a) => a.place));
+  const has3d = hits.size > 0;
+  if (has3d && !room3dHost) room3dHost = h('div', { class: 'room3d' });
+  root.replaceChildren(top,
+    h('div', { class: 'mpart' }, thumb(p, 76), h('div', {}, h('div', { class: 'pn big' }, p.pn), h('div', { class: 'mres-name' }, p.name), p.category ? h('div', { class: 'mcat' }, p.category) : null)),
+    ...cards,
+    has3d ? h('div', { class: 'm3d' }, h('div', { class: 'mhead' }, icon('cube'), 'Odada yeri'), h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost) : null);
+  if (!has3d) return;
+  const focus = roomOfPlace([...hits][0]);
+  const start = () => {
+    const data = { ...scene3d(), focus: focus ?? roomId, hits };
+    window.Room3D.mount(room3dHost, data, { onPick: (placeId) => { if (placeId) toast(`${locCode(placeId)} · ${partsAt(placeId).length} parça`); } });
+    if (mFlown !== p.id) { mFlown = p.id; window.Room3D.setHits(hits, { fly: true }); }
+  };
+  if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
+}
+
 // ---------- tema ----------
 function applyTheme(t) {
   t = t === 'light' ? 'light' : 'dark';
@@ -1381,7 +1527,7 @@ window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.
 setInterval(async () => {
   if (document.hidden || dragging) return;
   const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'search') return; // yazarken bölme
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'search') return; // yazarken bölme (sade görünümde de)
   try {
     const r = await fetch('/api/version').then((x) => x.json());
     if (r.v !== S.v) load();
@@ -1390,4 +1536,6 @@ setInterval(async () => {
 
 document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
 for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view;
+document.body.classList.toggle('mobile', mobile); $('#view-mobile').hidden = !mobile;
+$('#sadeBtn').addEventListener('click', () => setUi(true));
 load();

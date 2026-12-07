@@ -321,8 +321,10 @@ function flyToPlace(id) {
   if (g) { g.getWorldDirection(front); front.y = 0; front.normalize(); }
   const side = new THREE.Vector3(front.z, 0, -front.x);
   const dir = front.clone().add(new THREE.Vector3(0, 0.45, 0)).addScaledVector(side, 0.25).normalize();
-  const dist = st.cam.isOrthographicCamera ? 900 : 270;
-  flyTo({ target, pos: target.clone().addScaledVector(dir, dist), frustum: 115 });
+  // dar (dikey telefon) ekranda biraz daha geniş bak ki raf sığsın
+  const a = (st.host.clientWidth || 800) / (st.host.clientHeight || 500), k = Math.max(1, 0.85 / a);
+  const dist = st.cam.isOrthographicCamera ? 900 : 270 * k;
+  flyTo({ target, pos: target.clone().addScaledVector(dir, dist), frustum: 115 * k });
 }
 
 function viewFor(b) {

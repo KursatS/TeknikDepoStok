@@ -41,6 +41,13 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 - Parça aranınca o parçanın olmadığı raflar saydamlaşır. Sonuca tıklayınca kamera çekmecenin olduğu rafın önüne gider ve çekmeceye bakar.
 - Düzenle açıkken raf veya nesne 3B'de tutulup sürüklenerek taşınır (10 cm adım). **R** seçiliyi 90° döndürür, **Esc** seçimi bırakır. Boş yeri sürüklemek kamerayı döndürür.
 
+**Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca şunlar görünür:
+- yer tarifi, örneğin "A rafı · Soldan 2. sütun, yukarıdan 1. kat · Yukarıdan 2. sıra, soldan 1. çekmece"
+- rafın önden küçük şeması ve gözün içindeki çekmece/kutu dizilimi (bulunan yer turuncu)
+- odanın 3B görünümü, doğrudan o çekmeceye bakarak
+
+Telefonun geri tuşu listeye döner. **Tam görünüm** düğmesi normal ekrana geçer; bilgisayarda üst çubuktaki telefon simgesi sade görünümü açar. Tercih o cihazda hatırlanır. Adrese `?sade` veya `?tam` eklemek de olur.
+
 Sağ üstteki ay/güneş düğmesi koyu ve açık tema arasında geçiş yapar.
 
 ## Yeni model: parça bilgisi ve resimleri ekleme (katalog paketi)

@@ -28,6 +28,9 @@
       <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>Parça tanı
     </button>
     <label class="switch" title="Raf, göz ve oda düzenini değiştir"><input type="checkbox" id="editMode"><span class="track"></span><span>Düzenle</span></label>
+    <button id="sadeBtn" class="btn icon ghost" type="button" title="Sade (telefon) görünümü" aria-label="Sade (telefon) görünümü">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></span>
+    </button>
     <button id="themeBtn" class="btn icon ghost" type="button" title="Tema"></button>
     <a class="btn icon ghost" href="/api/backup" title="Veritabanı yedeğini indir">
       <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
@@ -39,6 +42,7 @@
   <section id="view-depo"></section>
   <section id="view-room" hidden></section>
   <section id="view-parts" hidden></section>
+  <section id="view-mobile" hidden></section>
 </main>
 
 <div id="modal" class="modal" hidden><div class="panel" id="panel"></div></div>
