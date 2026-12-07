@@ -41,7 +41,7 @@
     dl.replaceChildren(...modelList.map((m) => h('option', { value: m })));
 
     const pauseBtn = h('button', { class: 'btn ghost small' }, '⏸ Dondur');
-    const head = h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, '📷 Parça tanı'), h('span', { style: 'flex:1' }),
+    const head = h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, 'Kamerayla parça tanı'), h('span', { style: 'flex:1' }),
       modelIn, dl, catSel, pauseBtn, h('button', { class: 'btn ghost small', onclick: () => { stop(); closeModal(); } }, 'Kapat'));
     const note = h('div', { class: 'hint', style: 'margin:6px 0 10px' },
       'Parçayı sade bir zeminde, sarı karenin ortasına ve yakın tutun. Liste kesin sonuç değil, en çok benzeyen katalog parçalarıdır; resmine bakıp doğrulayın. Cihaz modelini seçmek doğruluğu çok artırır.');
@@ -121,7 +121,8 @@
       if (!top.length) { results.replaceChildren(h('div', { class: 'empty-note' }, 'Eşleşme yok. Filtreleri kontrol edin.')); return; }
       results.replaceChildren(...top.map((x) => {
         const p = idx.part.get(x.part_id) || { id: x.part_id, pn: x.pn, name: x.name, img: x.img };
-        const locs = idx.locsOf.get(x.part_id) || [];
+        const w = whereIs(x.part_id);
+        const locs = w.own.length ? w.own : w.alt.map((a) => a.place);
         const pct = Math.max(3, Math.min(100, Math.round(((x.s - 0.5) / 0.45) * 100)));
         return h('div', { class: 'cr', title: 'Parça detayını aç', onclick: () => { stop(); showPart(x.part_id); } },
           h('img', { class: 'thumb', src: imgUrl(x.img), alt: '', style: 'width:64px;height:64px' }),
@@ -129,8 +130,8 @@
             h('div', {}, h('b', { style: 'color:var(--glow)' }, x.pn), ' ', h('span', {}, p.name)),
             h('div', { class: 'hint', style: 'font-size:12px' }, x.category || ''),
             h('div', { style: 'margin-top:3px' }, locs.length
-              ? locs.map((l) => h('span', { class: 'pill', onclick: (e) => { e.stopPropagation(); stop(); gotoPart(p); } }, '📍 ' + locCode(l)))
-              : h('span', { class: 'hint', style: 'font-size:12px' }, 'Depoda konumu girilmemiş')),
+              ? locs.map((l) => h('span', { class: 'pill', onclick: (e) => { e.stopPropagation(); stop(); gotoPart(p); } }, (w.own.length ? '' : 'Alternatif · ') + locCode(l)))
+              : h('span', { class: 'hint', style: 'font-size:12px' }, 'Depoda yeri girilmemiş')),
             h('div', { class: 'bar', title: `benzerlik ${x.s.toFixed(3)}` }, h('i', { style: `width:${pct}%` }))));
       }));
     }

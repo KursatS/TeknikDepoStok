@@ -23,3 +23,6 @@ export/
 # Kamera modeli/indeksi (büyük, kamera-hazirla.bat ile oluşur) ve HTTPS sertifikası (gizli anahtar)
 models/
 cert/
+
+# Sonradan eklenen katalog paketleri (resimler büyük) - repoya girmez
+katalog/
