@@ -20,6 +20,8 @@ const PALETTES = {
 let theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 let C = PALETTES[theme];
 const LEG = 30, TOP = 28; // raf dibi yüksekliği (zemin bölgesi), raf üstü kutu yüksekliği
+const WALL_H = 250;
+const ITEM_NAMES = { wall: 'Duvar', door: 'Kapı', window: 'Pencere', table: 'Masa', text: 'Yazı', floor: 'Alan' };
 
 let st = null;
 const mats = {};
@@ -69,16 +71,22 @@ function box(w, hgt, d, material) {
 function build(data) {
   const root = st.root;
   // eskileri temizle
-  root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && !Object.values(mats).includes(o.material) && o.material !== hitMat) { o.material.map?.dispose(); o.material.dispose(); } });
+  root.traverse((o) => {
+    if (o.userData?.solid) o.material = o.userData.solid; // saydamlaştırılmışsa asıl malzemesine dön
+    if (o.geometry) o.geometry.dispose();
+    if (o.material && !Object.values(mats).includes(o.material) && o.material !== hitMat) { o.material.map?.dispose(); o.material.dispose(); }
+  });
   root.clear();
-  st.places = new Map(); st.pickables = []; st.rackTop = new Map(); st.roomBounds = new Map();
+  for (const g of st.ghostCache?.values() || []) g.dispose();
+  st.ghostCache = new Map();
+  st.places = new Map(); st.pickables = []; st.rackTop = new Map(); st.roomBounds = new Map(); st.fades = [];
   const rooms = data.rooms || [{ id: 0, name: '', racks: data.racks || [], items: data.items || [] }];
   const many = rooms.length > 1, PAD = 120, GAP = 320;
   const all = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
   let offX = 0;
   // Her depo kendi grubunda çizilir; depolar soldan sağa, aralarında boşlukla dizilir
   for (const room of rooms) {
-    const rg = new THREE.Group(); rg.userData.isRoom = true; root.add(rg);
+    const rg = new THREE.Group(); rg.userData = { isRoom: true, roomId: room.id }; root.add(rg);
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     const extend = (x, z) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); };
 
@@ -87,6 +95,7 @@ function build(data) {
       const g = new THREE.Group();
       g.position.set(rk.x + W / 2, 0, rk.y + D / 2);
       g.rotation.y = -rk.rot * Math.PI / 180;
+      g.userData = { kind: 'rack', id: rk.id, hw: W / 2, hd: D / 2, label: `${rk.name} rafı` };
       rg.add(g);
       const corners = [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]];
       for (const [x, z] of corners) { const p = g.localToWorld(new THREE.Vector3(x, 0, z)); extend(p.x, p.z); }
@@ -125,15 +134,21 @@ function build(data) {
     for (const it of room.items) {
       const g = new THREE.Group();
       g.position.set(it.x + it.w / 2, 0, it.y + it.h / 2); g.rotation.y = -it.rot * Math.PI / 180;
+      g.userData = { kind: 'item', id: it.id, hw: it.w / 2, hd: it.h / 2, itemKind: it.kind, label: it.label || ITEM_NAMES[it.kind] || 'Nesne' };
       rg.add(g);
+      // duvar/kapı/pencere: kendi malzemesi olsun ki kamera dışarıdan bakınca saydamlaşabilsin
+      const fadeMat = (key, color, op = 1) => { const m = mat(key, color).clone(); m.transparent = true; m.opacity = op; return m; };
       extend(it.x, it.y); extend(it.x + it.w, it.y + it.h);
       let m;
       if (it.kind === 'floor') {
         m = box(it.w, 1, it.h, mat('floorZone', C.floorZone)); m.position.y = 0.5; m.castShadow = false;
         for (let i = 0; i < Math.min(it.n, 6); i++) { const b = box(22, 18, 22, mat('box', C.box)); b.position.set(-it.w / 2 + 18 + (i % 3) * 28, 9, -it.h / 2 + 18 + Math.floor(i / 3) * 28); g.add(b); }
-      } else if (it.kind === 'wall') { m = box(it.w, 250, Math.max(6, it.h), mat('wall', C.wall)); m.position.y = 125; }
-      else if (it.kind === 'door') { m = box(it.w, 205, Math.max(4, it.h), mat('door', C.door)); m.position.y = 102; }
-      else if (it.kind === 'window') { m = box(it.w, 110, Math.max(4, it.h), mat('window', C.window, { transparent: true, opacity: 0.55 })); m.position.y = 145; }
+      } else if (it.kind === 'wall') { m = box(it.w, WALL_H, Math.max(6, it.h), fadeMat('wall', C.wall)); m.position.y = WALL_H / 2; }
+      else if (it.kind === 'door') { m = box(it.w, 205, Math.max(4, it.h) + 2, fadeMat('door', C.door)); m.position.y = 102; }
+      else if (it.kind === 'window') { m = box(it.w, 110, Math.max(4, it.h) + 2, fadeMat('window', C.window, 0.55)); m.position.y = 145; }
+      if (m && (it.kind === 'wall' || it.kind === 'door' || it.kind === 'window')) {
+        m.userData.fade = true; st.fades.push({ m, g, room: room.id, base: m.material.opacity, cur: m.material.opacity });
+      }
       else if (it.kind === 'table') {
         m = box(it.w, 4, it.h, mat('table', C.table)); m.position.y = 74;
         for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = box(4, 72, 4, mat('post', C.post)); l.position.set(sx * (it.w / 2 - 4), 36, sz * (it.h / 2 - 4)); g.add(l); }
@@ -143,7 +158,7 @@ function build(data) {
         g.add(m);
         if (it.place) { m.userData = { place: it.place, code: it.label || 'Alan', n: it.n }; regPlace(it.place, m); }
       }
-      if (it.label) { const s = sprite(it.label, it.kind === 'text' ? 16 : 11, { size: 56, color: '#3d3a35', bg: 'rgba(255,255,255,0.85)', weight: 600 }); s.position.set(0, it.kind === 'wall' ? 268 : it.kind === 'door' ? 220 : it.kind === 'window' ? 215 : it.kind === 'table' ? 95 : 30, 0); g.add(s); }
+      if (it.label) { const s = sprite(it.label, it.kind === 'text' ? 16 : 11, { size: 56, color: '#3d3a35', bg: 'rgba(255,255,255,0.85)', weight: 600 }); s.position.set(0, it.kind === 'wall' ? WALL_H + 18 : it.kind === 'door' ? 220 : it.kind === 'window' ? 215 : it.kind === 'table' ? 95 : 30, 0); g.add(s); }
     }
 
 
@@ -167,6 +182,15 @@ function build(data) {
     offX = wb.maxX + GAP;
   }
   st.bounds = all;
+  // her duvarın dünya merkezi ve odanın merkezi (saydamlaştırma hesabı için)
+  for (const f of st.fades) {
+    f.c = new THREE.Vector3(); f.m.getWorldPosition(f.c);
+    f.n = new THREE.Vector3(); f.g.getWorldDirection(f.n); f.n.y = 0; f.n.normalize();
+    const b = st.roomBounds.get(f.room);
+    f.rc = b ? new THREE.Vector3((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2) : f.c.clone();
+  }
+  // seçili nesne yeniden çizildiyse seçim kutusunu yeni gruba bağla
+  if (st.sel) { const g = findGroup(st.sel.kind, st.sel.id); if (g) showSel(g); else clearSel(); }
 
   // gölge kutusu tüm sahneyi kapsasın
   const fw = all.maxX - all.minX, fd = all.maxZ - all.minZ, cx = (all.minX + all.maxX) / 2, cz = (all.minZ + all.maxZ) / 2;
@@ -229,12 +253,42 @@ function buildCell(g, cell, x0, w, y0, hgt, D) {
   });
 }
 
-function setHits(hits) {
+// nesnenin ait olduğu raf/nesne grubu (kind etiketi olan ilk ata)
+function ownerGroup(o) {
+  while (o && o !== st.root) { if (o.userData?.kind) return o; o = o.parent; }
+  return null;
+}
+function roomOf(o) {
+  while (o && o !== st.root) { if (o.userData?.isRoom) return o.userData.roomId; o = o.parent; }
+  return null;
+}
+function ghostOf(m, sprite) {
+  let g = st.ghostCache.get(m.uuid);
+  if (!g) { g = m.clone(); g.transparent = true; g.opacity = Math.min(m.opacity ?? 1, sprite ? 0.1 : 0.13); g.depthWrite = false; st.ghostCache.set(m.uuid, g); }
+  return g;
+}
+
+// Aranan yerleri turuncu yak; eşleşme olmayan bütün raflar/nesneler saydamlaşsın ki arkadaki göz görünsün.
+// fly: true ise kamera bulunan çekmeceye, rafın önünden bakacak şekilde gider.
+function setHits(hits, opt = {}) {
   if (!st) return;
   st.hits = hits || new Set();
   for (const pin of st.pins) { st.root.remove(pin); pin.traverse((o) => { o.geometry?.dispose(); if (o.material?.map) { o.material.map.dispose(); o.material.dispose(); } }); }
   st.pins = [];
+  // önceki saydamlaştırmayı geri al
+  st.root.traverse((o) => { if (o.userData?.solid) { o.material = o.userData.solid; o.castShadow = o.userData.solidShadow; delete o.userData.solid; } });
   for (const [id, meshes] of st.places) for (const m of meshes) m.material = st.hits.has(id) ? hitMat : m.userData.base;
+  const hitGroups = new Set();
+  for (const id of st.hits) for (const m of st.places.get(id) || []) { const g = ownerGroup(m); if (g) hitGroups.add(g); }
+  if (hitGroups.size) {
+    st.root.traverse((o) => {
+      if (!(o.isMesh || o.isSprite) || o.userData.fade) return;
+      const g = ownerGroup(o);
+      if (!g || hitGroups.has(g)) return;
+      o.userData.solid = o.material; o.userData.solidShadow = o.castShadow;
+      o.material = ghostOf(o.material, o.isSprite); o.castShadow = false;
+    });
+  }
   // her eşleşen yerin üstünde işaret
   let k = 0;
   for (const id of st.hits) {
@@ -251,6 +305,24 @@ function setHits(hits) {
     pin.userData.baseY = pin.position.y;
     st.root.add(pin); st.pins.push(pin);
   }
+  if (opt.fly && st.hits.size) {
+    const ids = [...st.hits].filter((id) => st.places.has(id));
+    const id = ids.find((i) => roomOf(st.places.get(i)[0]) === st.focus) ?? ids[0];
+    if (id != null) flyToPlace(id);
+  }
+}
+
+// Kamerayı bir göze/çekmeceye, ait olduğu rafın önünden (hafif yukarıdan ve yandan) bakacak şekilde götür
+function flyToPlace(id) {
+  const m = st.places.get(id)?.[0]; if (!m) return;
+  const target = new THREE.Vector3(); m.getWorldPosition(target);
+  const g = ownerGroup(m);
+  const front = new THREE.Vector3(0, 0, 1);
+  if (g) { g.getWorldDirection(front); front.y = 0; front.normalize(); }
+  const side = new THREE.Vector3(front.z, 0, -front.x);
+  const dir = front.clone().add(new THREE.Vector3(0, 0.45, 0)).addScaledVector(side, 0.25).normalize();
+  const dist = st.cam.isOrthographicCamera ? 900 : 270;
+  flyTo({ target, pos: target.clone().addScaledVector(dir, dist), frustum: 115 });
 }
 
 function viewFor(b) {
@@ -268,7 +340,9 @@ function applyView(v) {
 }
 // Seçili depoya (yoksa tüm sahneye) bak; animate=true ise kamera kayarak gider
 function fit(animate = false, bounds = null) {
-  const v = viewFor(bounds || st.roomBounds?.get(st.focus) || st.bounds);
+  flyTo(viewFor(bounds || st.roomBounds?.get(st.focus) || st.bounds), animate);
+}
+function flyTo(v, animate = true) {
   if (!animate) { st.anim = null; applyView(v); return; }
   const z = st.cam.isOrthographicCamera ? st.cam.zoom : 1;
   if (st.cam.isOrthographicCamera) { st.frustum = (st.frustum || 600) / z; st.cam.zoom = 1; st.cam.updateProjectionMatrix(); }
@@ -320,8 +394,64 @@ function pickAt(ev) {
   return hit ? hit.object.userData : null;
 }
 
+
+// ---- seçim ve sürükleyerek taşıma (yalnız düzenleme modunda) ----
+function findGroup(kind, id) {
+  let found = null;
+  st.root.traverse((o) => { if (!found && o.userData?.kind === kind && o.userData.id === id) found = o; });
+  return found;
+}
+function showSel(g) {
+  if (!st.selBox) { st.selBox = new THREE.BoxHelper(g, C.hit); st.selBox.material.depthTest = false; st.selBox.renderOrder = 20; st.scene.add(st.selBox); }
+  st.selBox.setFromObject(g); st.selBox.visible = true; st.selGroup = g;
+}
+function clearSel() {
+  st.sel = null; st.selGroup = null;
+  if (st.selBox) st.selBox.visible = false;
+}
+function ndcOf(ev) {
+  const r = st.renderer.domElement.getBoundingClientRect();
+  return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+}
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function groundAt(ev) {
+  st.ray.setFromCamera(ndcOf(ev), st.cam);
+  const p = new THREE.Vector3();
+  return st.ray.ray.intersectPlane(GROUND, p) ? p : null;
+}
+// imlecin altındaki taşınabilir raf/nesne (saydamlaşmış duvarların arkasını görür)
+function dragTarget(ev) {
+  st.ray.setFromCamera(ndcOf(ev), st.cam);
+  for (const h of st.ray.intersectObjects(st.root.children, true)) {
+    const o = h.object;
+    if (!o.isMesh || !o.visible) continue;
+    if (o.userData.fade && o.material.opacity < 0.5) continue;
+    const g = ownerGroup(o);
+    if (g) return g;
+  }
+  return null;
+}
+
+// Kameraya göre odanın önünde kalan duvarları saydamlaştır (kamera duvarın dış tarafındaysa)
+function updateFades() {
+  const cp = st.cam.position, flat = Math.hypot(cp.x - st.controls.target.x, cp.z - st.controls.target.z) / (cp.distanceTo(st.controls.target) || 1);
+  for (const f of st.fades) {
+    let target = f.base;
+    if (f.n && flat > 0.2) {
+      const camSide = f.n.x * (cp.x - f.c.x) + f.n.z * (cp.z - f.c.z);
+      const roomSide = f.n.x * (f.rc.x - f.c.x) + f.n.z * (f.rc.z - f.c.z);
+      if (camSide * roomSide < 0) target = Math.min(f.base, 0.1);
+    }
+    if (Math.abs(f.cur - target) < 0.005) continue;
+    f.cur += (target - f.cur) * 0.18;
+    f.m.material.opacity = f.cur;
+    f.m.material.depthWrite = f.cur > 0.9;
+    f.m.castShadow = f.cur > 0.5;
+  }
+}
+
 function mount(host, data, opts = {}) {
-  if (st && st.host === host) { st.opts = opts; update(data); if (!host.contains(st.renderer.domElement)) host.append(st.renderer.domElement, st.tip); resize(); return; }
+  if (st && st.host === host) { st.opts = opts; if (!opts.editable) clearSel(); update(data); if (!host.contains(st.renderer.domElement)) host.append(st.renderer.domElement, st.tip); resize(); return; }
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -348,24 +478,59 @@ function mount(host, data, opts = {}) {
   document.fonts?.ready.then(() => { if (st?.data) { build(st.data); setHits(st.hits); } });
   new ResizeObserver(resize).observe(host);
 
-  let down = null;
+  let down = null, drag = null;
+  // Düzenleme modunda rafı/nesneyi tutup sürükle: önce yakala ki kamera dönmesin
+  host.addEventListener('pointerdown', (e) => {
+    if (e.target !== renderer.domElement || e.button !== 0 || !st.opts.editable) return;
+    const g = dragTarget(e); if (!g) return;
+    const p0 = groundAt(e); if (!p0) return;
+    e.stopPropagation(); e.preventDefault(); down = null; st.anim = null;
+    drag = { g, p0, start: g.position.clone(), sx: e.clientX, sy: e.clientY, moved: false };
+    st.sel = { kind: g.userData.kind, id: g.userData.id }; showSel(g);
+    st.opts.onSelect?.({ ...st.sel, label: g.userData.label });
+    st.opts.onDrag?.(true);
+    const mv = (ev) => {
+      if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < 4) return;
+      drag.moved = true; renderer.domElement.style.cursor = 'grabbing'; tip.hidden = true;
+      const p = groundAt(ev); if (!p) return;
+      const { hw, hd } = g.userData;
+      const x = Math.round((drag.start.x + p.x - drag.p0.x - hw) / 10) * 10, y = Math.round((drag.start.z + p.z - drag.p0.z - hd) / 10) * 10;
+      g.position.set(x + hw, 0, y + hd); g.userData.x = x; g.userData.y = y;
+      showSel(g);
+      for (const pin of st.pins) pin.visible = false;
+    };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      const d = drag; drag = null; renderer.domElement.style.cursor = '';
+      st.opts.onDrag?.(false);
+      if (d.moved) { st.opts.onMove?.({ kind: d.g.userData.kind, id: d.g.userData.id, x: d.g.userData.x, y: d.g.userData.y }); return; }
+      const u = pickAt(ev); // taşımadan bırakıldıysa normal tıklama
+      if (u && (u.place || u.cell)) st.opts.onPick?.(u.place || null, u.cell || null);
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }, true);
   renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
+    down = null;
     const u = pickAt(e);
+    if (st.opts.editable && st.sel) { clearSel(); st.opts.onSelect?.(null); }
     if (u && (u.place || u.cell)) st.opts.onPick?.(u.place || null, u.cell || null);
     else if (u && u.room != null) st.opts.onRoom?.(u.room);
   });
   let pend = false;
   renderer.domElement.addEventListener('pointermove', (e) => {
-    if (pend) return; pend = true;
+    if (pend || drag) return; pend = true;
     requestAnimationFrame(() => {
       pend = false;
+      if (drag) return;
       const u = pickAt(e);
-      renderer.domElement.style.cursor = u ? 'pointer' : '';
-      if (u && u.code) {
+      const dg = st.opts.editable ? dragTarget(e) : null;
+      renderer.domElement.style.cursor = dg ? 'grab' : u ? 'pointer' : '';
+      const text = u?.code ? u.code + (u.place ? (u.n ? ` · ${u.n} parça` : ' · boş') : '') : dg ? dg.userData.label : '';
+      if (text) {
         const r = host.getBoundingClientRect();
-        tip.hidden = false; tip.textContent = u.code + (u.place ? (u.n ? ` · ${u.n} parça` : ' · boş') : '');
+        tip.hidden = false; tip.textContent = text + (dg && st.opts.editable ? ' · sürükleyerek taşı' : '');
         tip.style.left = e.clientX - r.left + 14 + 'px'; tip.style.top = e.clientY - r.top + 14 + 'px';
       } else tip.hidden = true;
     });
@@ -381,6 +546,7 @@ function mount(host, data, opts = {}) {
     for (const p of st.pins) p.position.y = p.userData.baseY + Math.sin(t * 3) * 4;
     stepAnim();
     st.controls.update();
+    updateFades();
     renderer.render(scene, st.cam);
   };
   loop();
@@ -395,6 +561,8 @@ const store3d = { get: () => { try { return JSON.parse(localStorage.getItem('cam
 
 window.Room3D = {
   mount, update, setHits, setTheme,
+  selected: () => st?.sel || null,
+  clearSelection: () => st && clearSel(),
   setCamera: (k) => { store3d.set(k); setCamera(k); },
   reset: () => st && fit(true),
   showAll: () => st && fit(true, st.bounds),

@@ -34,7 +34,12 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 - **Ctrl+D:** çoğalt (kopyala + yapıştır tek adımda)
 - **R:** 90° döndür · **Ok tuşları:** 10 cm kaydır (Shift ile 1 cm) · **Delete:** sil · **Esc:** seçimi bırak
 
+**Duvar çiz** (Planda, Düzenle açıkken): ilk tık duvarın başlangıcı, her yeni tık bir köşedir. Çift tık, sağ tık veya Esc zinciri bitirir; ikinci Esc çizimden çıkar. Duvar varsayılan olarak 15°'lik adımlarla döner (Shift ile serbest açı), uçlar mevcut duvar uçlarına yapışır, çizerken uzunluk metre olarak görünür. Kalınlık araç çubuğundan ayarlanır.
+
 3B görünümde tüm depolar yan yana durur. Bir deponun zeminine veya üstteki depo sekmesine tıklayınca kamera o depoya yaklaşır; **Tüm depolar** düğmesi hepsini birlikte gösterir.
+- Kameranın baktığı taraftaki duvarlar, kapılar ve pencereler otomatik saydamlaşır, raflar hep görünür kalır.
+- Parça aranınca o parçanın olmadığı raflar saydamlaşır. Sonuca tıklayınca kamera çekmecenin olduğu rafın önüne gider ve çekmeceye bakar.
+- Düzenle açıkken raf veya nesne 3B'de tutulup sürüklenerek taşınır (10 cm adım). **R** seçiliyi 90° döndürür, **Esc** seçimi bırakır. Boş yeri sürüklemek kamerayı döndürür.
 
 Sağ üstteki ay/güneş düğmesi koyu ve açık tema arasında geçiş yapar.
 

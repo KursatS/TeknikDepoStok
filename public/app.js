@@ -56,6 +56,7 @@ const ICONS = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   paste: '<path d="M9 4h6v3H9z"/><path d="M15 5h3v15H6V5h3"/>',
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
 };
 const icon = (n, cls = '') => h('span', { class: 'ic ' + cls, 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>` });
 const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { class: 'btn ' + cls, onclick, title: title || null, type: 'button' }, ic ? icon(ic) : null, label);
@@ -256,7 +257,7 @@ function refreshSearch(scroll) {
   document.body.classList.toggle('searching', !!query.trim());
   if (scroll && focusHitRoom()) render();
   updateRoomBadges();
-  if (view === 'room') roomHighlight();
+  if (view === 'room') roomHighlight(scroll);
   else if (view === 'depo') applyHighlight(scroll);
 }
 function applyHighlight(scroll) {
@@ -749,6 +750,7 @@ function planKeys(e) {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (wallDraw && e.key === 'Escape') { e.preventDefault(); if (wallDraw.last) wallDraw.last = null; else wallDraw = null; renderRoom(); return; }
   if (ctrl && key === 'c') { if (selRoom) { e.preventDefault(); planCopy(); } return; }
   if (ctrl && key === 'v') { if (planClip) { e.preventDefault(); planPaste(); } return; }
   if (ctrl && key === 'd') { if (selRoom) { e.preventDefault(); planDuplicate(); } return; }
@@ -761,12 +763,25 @@ function planKeys(e) {
   const d = e.shiftKey ? 1 : 10, mv = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
   if (!mv) return;
   e.preventDefault();
-  o.x = Math.max(0, o.x + mv[0]); o.y = Math.max(0, o.y + mv[1]);
+  o.x = clampX(o, o.x + mv[0]); o.y = clampY(o, o.y + mv[1]);
   renderRoom();
   clearTimeout(nudgeTimer); dragging = true;
   nudgeTimer = setTimeout(() => api('PUT', url, { x: o.x, y: o.y }).finally(() => { dragging = false; }), 350);
 }
 document.addEventListener('keydown', planKeys);
+// 3B düzenleme kısayolları: R döndür, Esc seçimi bırak
+document.addEventListener('keydown', (e) => {
+  if (view !== 'room' || roomMode !== '3d' || !editMode || isOpen() || picking || e.ctrlKey || e.metaKey) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const sel = window.Room3D?.selected(); if (!sel) return;
+  if (e.key === 'Escape') { window.Room3D.clearSelection(); return; }
+  if (e.key.toLowerCase() !== 'r') return;
+  const o = sel.kind === 'rack' ? idx.rack.get(sel.id) : idx.item.get(sel.id);
+  if (!o) return;
+  e.preventDefault();
+  api('PUT', (sel.kind === 'rack' ? '/api/racks/' : '/api/room-items/') + o.id, { rot: norm360(o.rot + 90) }).then(load);
+});
 
 function renderRoom() {
   const root = $('#view-room');
@@ -780,10 +795,21 @@ function renderRoom() {
       btn('Perspektif', () => window.Room3D?.setCamera('persp'), 'ghost small'),
       btn('Ortala', () => window.Room3D?.reset(), 'ghost small', 'rotate'),
       S.rooms.length > 1 ? btn('Tüm depolar', () => window.Room3D?.showAll(), 'ghost small', 'layers', 'Bütün depoları birlikte göster') : null,
-      h('span', { class: 'hint' }, 'Sol tık + sürükle: döndür · Sağ tık + sürükle: kaydır · Tekerlek: yakınlaştır. Rafa tıklayınca o göze gidilir.'
-        + (S.rooms.length > 1 ? ' Depolar yan yana durur; bir deponun zeminine veya üstteki sekmesine tıklayınca o depoya yaklaşılır.' : ' Yerleşimi "Plan" sekmesinde değiştirin.')));
+      h('span', { class: 'hint' }, editMode
+        ? 'Düzenleme: rafı/nesneyi tutup sürükleyerek taşıyın · R: seçiliyi 90° döndür · Esc: seçimi bırak · boş yeri sürükleyince kamera döner. Duvar çizmek için "Plan" sekmesi.'
+        : 'Sol tık + sürükle: döndür · Sağ tık + sürükle: kaydır · Tekerlek: yakınlaştır. Rafa tıklayınca o göze gidilir.'
+        + (S.rooms.length > 1 ? ' Depolar yan yana durur; bir deponun zeminine veya üstteki sekmesine tıklayınca o depoya yaklaşılır.' : ' Rafları taşımak için üstteki "Düzenle" anahtarını açın.')));
     root.replaceChildren(roomBar(), bar, room3dHost);
-    const start = () => window.Room3D.mount(room3dHost, scene3d(), { onPick: pick3d, onRoom: (id) => { if (id !== roomId) setRoom(id); } });
+    const start = () => window.Room3D.mount(room3dHost, scene3d(), {
+      onPick: pick3d, onRoom: (id) => { if (id !== roomId) setRoom(id); },
+      editable: editMode,
+      onDrag: (on) => { dragging = on; },
+      onSelect: (o) => { if (o) toast(`${o.label} seçildi · sürükleyerek taşıyın, R ile 90° döndürün`); },
+      onMove: async ({ kind, id, x, y }) => {
+        await api('PUT', (kind === 'rack' ? '/api/racks/' : '/api/room-items/') + id, { x, y }).catch(() => {});
+        load();
+      },
+    });
     if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
     return;
   }
@@ -803,8 +829,8 @@ function scene3d() {
     hits: hitLocs(),
   };
 }
-function roomHighlight() {
-  if (roomMode === '3d') window.Room3D?.setHits(hitLocs());
+function roomHighlight(scroll) {
+  if (roomMode === '3d') window.Room3D?.setHits(hitLocs(), { fly: !!scroll });
   else renderRoom();
 }
 function pick3d(placeId, cellId) {
@@ -827,11 +853,16 @@ const snap = (v, st = 10) => Math.round(v / st) * st;
 const DECOR = { wall: ['Duvar', 300, 12], door: ['Kapı', 90, 12], window: ['Pencere', 120, 10], table: ['Masa', 140, 70], text: ['Yazı', 120, 26] };
 const HANDLES = [['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['sw', -1, 1], ['w', -1, 0]];
 const norm360 = (a) => (((Math.round(a) % 360) + 360) % 360);
+const halfW = (o) => (o.w ?? sum(o.col_w)) / 2, halfH = (o) => (o.h ?? o.depth) / 2;
+const clampX = (o, x) => Math.max(-halfW(o), x), clampY = (o, y) => Math.max(-halfH(o), y); // merkez tuvalin içinde kalsın
+// Duvar çizme aracı: { T: kalınlık, last: son köşe {x,y} | null }
+let wallDraw = null;
 function renderPlan(root, seg) {
   const hits = hitLocs();
   document.body.classList.toggle('searching', !!query.trim());
   const racks = roomRacks(), items = roomItems();
-  const room = h('div', { class: 'plan' + (editMode ? ' editing' : '') });
+  if (!editMode) wallDraw = null;
+  const room = h('div', { class: 'plan' + (editMode ? ' editing' : '') + (wallDraw ? ' drawing' : '') });
   // tuval, nesneler sığacak kadar büyür
   let maxX = 1300, maxY = 800;
   const grow = (x, y, w, hh) => { const r = Math.hypot(w, hh) / 2; maxX = Math.max(maxX, x + w / 2 + r); maxY = Math.max(maxY, y + hh / 2 + r); };
@@ -853,7 +884,7 @@ function renderPlan(root, seg) {
     const p0 = { x: obj.x, y: obj.y }, sx = e.clientX, sy = e.clientY; let moved = false;
     track(el, e, (ev) => {
       moved = true;
-      obj.x = Math.max(0, snap(p0.x + ev.clientX - sx)); obj.y = Math.max(0, snap(p0.y + ev.clientY - sy));
+      obj.x = clampX(obj, snap(p0.x + ev.clientX - sx)); obj.y = clampY(obj, snap(p0.y + ev.clientY - sy));
       el.style.left = obj.x + 'px'; el.style.top = obj.y + 'px';
     }, async () => { if (moved) { el.dataset.moved = '1'; setTimeout(() => delete el.dataset.moved, 0); await save({ x: obj.x, y: obj.y }); } });
   });
@@ -936,8 +967,22 @@ function renderPlan(root, seg) {
     room.append(el);
   }
 
+  if (wallDraw) setupWallDraw(room, items);
+
   const bar = h('div', { class: 'toolbar' }, seg);
   if (editMode) {
+    bar.append(btn(wallDraw ? 'Çizimi bitir' : 'Duvar çiz', () => {
+      wallDraw = wallDraw ? null : { T: Math.min(60, Math.max(10, +store.get('wallT', 15) || 15)), last: null };
+      selRoom = null; renderRoom();
+    }, wallDraw ? 'primary small' : 'ghost small', 'pen', 'Duvarları noktadan noktaya çizin'));
+    if (wallDraw) {
+      bar.append(h('span', { class: 'hint' }, 'Kalınlık'),
+        h('input', { type: 'number', min: 10, max: 60, step: 1, value: wallDraw.T, style: 'width:64px', onchange: (e) => { wallDraw.T = Math.min(60, Math.max(10, +e.target.value || 15)); store.set('wallT', wallDraw.T); } }),
+        h('span', { class: 'unit' }, 'cm'),
+        h('span', { class: 'hint' }, 'Tıkla: başlangıç · her tık: köşe · çift tık / sağ tık / Esc: zinciri bitir · Shift: serbest açı (yoksa 15° adım). Uçlar mevcut duvar uçlarına yapışır.'));
+      root.replaceChildren(roomBar(), bar, h('div', { class: 'plan-wrap' }, room));
+      return;
+    }
     bar.append(...Object.entries(DECOR).map(([k, [lbl, w, hh]]) => btn(lbl, async () => {
       const r = await api('POST', '/api/room-items', { kind: k, label: k === 'wall' ? '' : lbl, x: 60, y: 60, w, h: hh, room_id: roomId });
       selRoom = { kind: 'item', id: r.id }; load();
@@ -968,6 +1013,64 @@ function renderPlan(root, seg) {
     bar.append(h('span', { class: 'hint keys' }, 'Kısayollar: Ctrl+C kopyala · Ctrl+V yapıştır · Ctrl+D çoğalt · R 90° · Ok tuşları 10 cm (Shift 1 cm) · Delete sil · Esc seçimi bırak'));
   } else bar.append(h('span', { class: 'hint' }, 'Rafa tıklayınca önden görünümüne gidilir. Arama yapınca parçanın olduğu raf bölümü turuncu olur. Düzenlemek için sağ üstten "Düzenle"yi açın.'));
   root.replaceChildren(roomBar(), bar, h('div', { class: 'plan-wrap' }, room));
+}
+
+// Plan üzerinde duvar çizimi: tıklanan noktalar arasına duvar parçası eklenir
+function setupWallDraw(room, items) {
+  const T = () => wallDraw.T;
+  // mevcut duvarların uç noktaları (yapışma için)
+  const ends = [];
+  for (const it of items) {
+    if (it.kind !== 'wall') continue;
+    const a = it.rot * Math.PI / 180, half = Math.max(0, it.w - it.h) / 2, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+    ends.push({ x: cx - Math.cos(a) * half, y: cy - Math.sin(a) * half }, { x: cx + Math.cos(a) * half, y: cy + Math.sin(a) * half });
+  }
+  const near = (p) => ends.reduce((b, e) => { const d = Math.hypot(e.x - p.x, e.y - p.y); return d < 14 && (!b || d < b.d) ? { ...e, d } : b; }, null);
+  const prev = h('div', { class: 'wall-prev', hidden: true });
+  const len = h('span', { class: 'ptag wall-len', hidden: true });
+  const dot = h('div', { class: 'wall-dot', hidden: true });
+  room.append(prev, len, dot);
+  const at = (ev) => { const r = room.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+  // imleçten bir sonraki köşeyi hesapla
+  const target = (ev) => {
+    const p = at(ev), last = wallDraw.last, n = near(p);
+    if (!last) return n ? { x: n.x, y: n.y, snap: true } : { x: snap(p.x), y: snap(p.y) };
+    if (n && Math.hypot(n.x - last.x, n.y - last.y) > 5) return { x: n.x, y: n.y, snap: true };
+    let a = Math.atan2(p.y - last.y, p.x - last.x);
+    if (!ev.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+    const L = Math.round(Math.hypot(p.x - last.x, p.y - last.y) / 5) * 5;
+    return { x: Math.round(last.x + Math.cos(a) * L), y: Math.round(last.y + Math.sin(a) * L) };
+  };
+  const seg = (a, b) => {
+    const L = Math.hypot(b.x - a.x, b.y - a.y), w = L + T();
+    return { L, w, x: Math.round((a.x + b.x) / 2 - w / 2), y: Math.round((a.y + b.y) / 2 - T() / 2), rot: norm360(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI) };
+  };
+  room.addEventListener('pointermove', (ev) => {
+    const p = target(ev);
+    Object.assign(dot.style, { left: p.x + 'px', top: p.y + 'px' }); dot.hidden = false; dot.classList.toggle('snap', !!p.snap);
+    const last = wallDraw?.last;
+    if (!last) { prev.hidden = len.hidden = true; return; }
+    const sg = seg(last, p);
+    Object.assign(prev.style, { left: sg.x + 'px', top: sg.y + 'px', width: sg.w + 'px', height: T() + 'px', transform: `rotate(${sg.rot}deg)` });
+    prev.hidden = false;
+    len.hidden = false; len.textContent = (sg.L / 100).toFixed(2).replace('.', ',') + ' m';
+    Object.assign(len.style, { left: (last.x + p.x) / 2 + 12 + 'px', top: (last.y + p.y) / 2 + 12 + 'px' });
+  });
+  room.addEventListener('pointerleave', () => { dot.hidden = true; });
+  room.addEventListener('click', async (ev) => {
+    if (!wallDraw || ev.button !== 0) return;
+    const p = target(ev), last = wallDraw.last;
+    if (!last) { wallDraw.last = { x: p.x, y: p.y }; return; }
+    const sg = seg(last, p);
+    if (sg.L < 10) return; // aynı noktaya ikinci tık (çift tık) – yok say
+    wallDraw.last = { x: p.x, y: p.y };
+    ends.push({ ...last }, { x: p.x, y: p.y });
+    await api('POST', '/api/room-items', { kind: 'wall', label: '', x: sg.x, y: sg.y, w: sg.w, h: T(), rot: sg.rot, room_id: roomId });
+    load();
+  });
+  const stop = (ev) => { ev.preventDefault(); if (wallDraw) wallDraw.last = null; prev.hidden = len.hidden = true; };
+  room.addEventListener('dblclick', stop);
+  room.addEventListener('contextmenu', stop);
 }
 
 // ---------- Parçalar (katalog) ----------
