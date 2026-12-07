@@ -71,89 +71,108 @@ function build(data) {
   // eskileri temizle
   root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && !Object.values(mats).includes(o.material) && o.material !== hitMat) { o.material.map?.dispose(); o.material.dispose(); } });
   root.clear();
-  st.places = new Map(); st.pickables = []; st.rackTop = new Map();
-  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-  const extend = (x, z) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); };
+  st.places = new Map(); st.pickables = []; st.rackTop = new Map(); st.roomBounds = new Map();
+  const rooms = data.rooms || [{ id: 0, name: '', racks: data.racks || [], items: data.items || [] }];
+  const many = rooms.length > 1, PAD = 120, GAP = 320;
+  const all = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  let offX = 0;
+  // Her depo kendi grubunda çizilir; depolar soldan sağa, aralarında boşlukla dizilir
+  for (const room of rooms) {
+    const rg = new THREE.Group(); rg.userData.isRoom = true; root.add(rg);
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    const extend = (x, z) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); };
 
-  for (const rk of data.racks) {
-    const W = rk.col_w.reduce((a, b) => a + b, 0), D = rk.depth, H = rk.row_h.reduce((a, b) => a + b, 0);
-    const g = new THREE.Group();
-    g.position.set(rk.x + W / 2, 0, rk.y + D / 2);
-    g.rotation.y = -rk.rot * Math.PI / 180;
-    root.add(g);
-    const corners = [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]];
-    for (const [x, z] of corners) { const p = g.localToWorld(new THREE.Vector3(x, 0, z)); extend(p.x, p.z); }
+    for (const rk of room.racks) {
+      const W = rk.col_w.reduce((a, b) => a + b, 0), D = rk.depth, H = rk.row_h.reduce((a, b) => a + b, 0);
+      const g = new THREE.Group();
+      g.position.set(rk.x + W / 2, 0, rk.y + D / 2);
+      g.rotation.y = -rk.rot * Math.PI / 180;
+      rg.add(g);
+      const corners = [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]];
+      for (const [x, z] of corners) { const p = g.localToWorld(new THREE.Vector3(x, 0, z)); extend(p.x, p.z); }
 
-    // dikmeler
-    const xs = [-W / 2]; let acc = -W / 2; for (const w of rk.col_w) { acc += w; xs.push(acc); }
-    for (const x of xs) for (const z of [D / 2 - 1.5, -D / 2 + 1.5]) {
-      const p = box(3, LEG + H + 2, 3, mat('post', C.post, { metalness: 0.4, roughness: 0.5 }));
-      p.position.set(x, (LEG + H + 2) / 2, z); g.add(p);
-    }
-    // raf tablaları (en alt + her kat altı + en üst)
-    const ys = [LEG]; let y = LEG; for (let r = rk.nrows - 1; r >= 0; r--) { y += rk.row_h[r]; ys.push(y); }
-    for (const yy of ys) { const s = box(W + 2, 2, D, mat('shelf', C.shelf, { metalness: 0.3, roughness: 0.6 })); s.position.set(0, yy - 1, 0); g.add(s); }
-    const rowBottom = (r) => { let b = LEG; for (let k = rk.nrows - 1; k > r; k--) b += rk.row_h[k]; return b; };
-    const colLeft = (c) => xs[c];
-
-    for (const cell of rk.cells) {
-      let x0, w, y0, hgt;
-      if (cell.zone === 'grid') { x0 = colLeft(cell.c); w = rk.col_w[cell.c]; y0 = rowBottom(cell.r); hgt = rk.row_h[cell.r] - 2; }
-      else if (cell.zone === 'top') { x0 = -W / 2; w = W; y0 = LEG + H; hgt = TOP; }
-      else { x0 = -W / 2; w = W; y0 = 0; hgt = LEG - 3; }
-      buildCell(g, cell, x0, w, y0, hgt, D);
-      // göz etiketi (ön yüzde, sol üst)
-      if (cell.zone === 'grid') {
-        const lb = plateLabel(cell.code, Math.min(7, rk.row_h[cell.r] * 0.2));
-        const bb = new THREE.Box3().setFromObject(lb); const lw = bb.max.x - bb.min.x;
-        lb.position.set(x0 + 2 + lw / 2, y0 + hgt - Math.min(7, rk.row_h[cell.r] * 0.2) / 2 - 1, D / 2 + 1.2);
-        g.add(lb);
+      // dikmeler
+      const xs = [-W / 2]; let acc = -W / 2; for (const w of rk.col_w) { acc += w; xs.push(acc); }
+      for (const x of xs) for (const z of [D / 2 - 1.5, -D / 2 + 1.5]) {
+        const p = box(3, LEG + H + 2, 3, mat('post', C.post, { metalness: 0.4, roughness: 0.5 }));
+        p.position.set(x, (LEG + H + 2) / 2, z); g.add(p);
       }
+      // raf tablaları (en alt + her kat altı + en üst)
+      const ys = [LEG]; let y = LEG; for (let r = rk.nrows - 1; r >= 0; r--) { y += rk.row_h[r]; ys.push(y); }
+      for (const yy of ys) { const s = box(W + 2, 2, D, mat('shelf', C.shelf, { metalness: 0.3, roughness: 0.6 })); s.position.set(0, yy - 1, 0); g.add(s); }
+      const rowBottom = (r) => { let b = LEG; for (let k = rk.nrows - 1; k > r; k--) b += rk.row_h[k]; return b; };
+      const colLeft = (c) => xs[c];
+
+      for (const cell of rk.cells) {
+        let x0, w, y0, hgt;
+        if (cell.zone === 'grid') { x0 = colLeft(cell.c); w = rk.col_w[cell.c]; y0 = rowBottom(cell.r); hgt = rk.row_h[cell.r] - 2; }
+        else if (cell.zone === 'top') { x0 = -W / 2; w = W; y0 = LEG + H; hgt = TOP; }
+        else { x0 = -W / 2; w = W; y0 = 0; hgt = LEG - 3; }
+        buildCell(g, cell, x0, w, y0, hgt, D);
+        // göz etiketi (ön yüzde, sol üst)
+        if (cell.zone === 'grid') {
+          const lb = plateLabel(cell.code, Math.min(7, rk.row_h[cell.r] * 0.2));
+          const bb = new THREE.Box3().setFromObject(lb); const lw = bb.max.x - bb.min.x;
+          lb.position.set(x0 + 2 + lw / 2, y0 + hgt - Math.min(7, rk.row_h[cell.r] * 0.2) / 2 - 1, D / 2 + 1.2);
+          g.add(lb);
+        }
+      }
+      const name = sprite(`${rk.name}`, 26, { size: 96, color: '#ffffff', bg: '#1c1b19', weight: 700, pad: 22 });
+      name.position.set(0, LEG + H + TOP + 30, 0); g.add(name);
+      st.rackTop.set(rk.id, LEG + H + TOP);
     }
-    const name = sprite(`${rk.name}`, 26, { size: 96, color: '#ffffff', bg: '#1c1b19', weight: 700, pad: 22 });
-    name.position.set(0, LEG + H + TOP + 30, 0); g.add(name);
-    st.rackTop.set(rk.id, LEG + H + TOP);
-  }
 
-  for (const it of data.items) {
-    const g = new THREE.Group();
-    g.position.set(it.x + it.w / 2, 0, it.y + it.h / 2); g.rotation.y = -it.rot * Math.PI / 180;
-    root.add(g);
-    extend(it.x, it.y); extend(it.x + it.w, it.y + it.h);
-    let m;
-    if (it.kind === 'floor') {
-      m = box(it.w, 1, it.h, mat('floorZone', C.floorZone)); m.position.y = 0.5; m.castShadow = false;
-      for (let i = 0; i < Math.min(it.n, 6); i++) { const b = box(22, 18, 22, mat('box', C.box)); b.position.set(-it.w / 2 + 18 + (i % 3) * 28, 9, -it.h / 2 + 18 + Math.floor(i / 3) * 28); g.add(b); }
-    } else if (it.kind === 'wall') { m = box(it.w, 250, Math.max(6, it.h), mat('wall', C.wall)); m.position.y = 125; }
-    else if (it.kind === 'door') { m = box(it.w, 205, Math.max(4, it.h), mat('door', C.door)); m.position.y = 102; }
-    else if (it.kind === 'window') { m = box(it.w, 110, Math.max(4, it.h), mat('window', C.window, { transparent: true, opacity: 0.55 })); m.position.y = 145; }
-    else if (it.kind === 'table') {
-      m = box(it.w, 4, it.h, mat('table', C.table)); m.position.y = 74;
-      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = box(4, 72, 4, mat('post', C.post)); l.position.set(sx * (it.w / 2 - 4), 36, sz * (it.h / 2 - 4)); g.add(l); }
-    } else if (it.kind === 'text') { m = null; }
-    else { m = box(it.w, 50, it.h, mat('misc', C.misc)); m.position.y = 25; }
-    if (m) {
-      g.add(m);
-      if (it.place) { m.userData = { place: it.place, code: it.label || 'Alan', n: it.n }; regPlace(it.place, m); }
+    for (const it of room.items) {
+      const g = new THREE.Group();
+      g.position.set(it.x + it.w / 2, 0, it.y + it.h / 2); g.rotation.y = -it.rot * Math.PI / 180;
+      rg.add(g);
+      extend(it.x, it.y); extend(it.x + it.w, it.y + it.h);
+      let m;
+      if (it.kind === 'floor') {
+        m = box(it.w, 1, it.h, mat('floorZone', C.floorZone)); m.position.y = 0.5; m.castShadow = false;
+        for (let i = 0; i < Math.min(it.n, 6); i++) { const b = box(22, 18, 22, mat('box', C.box)); b.position.set(-it.w / 2 + 18 + (i % 3) * 28, 9, -it.h / 2 + 18 + Math.floor(i / 3) * 28); g.add(b); }
+      } else if (it.kind === 'wall') { m = box(it.w, 250, Math.max(6, it.h), mat('wall', C.wall)); m.position.y = 125; }
+      else if (it.kind === 'door') { m = box(it.w, 205, Math.max(4, it.h), mat('door', C.door)); m.position.y = 102; }
+      else if (it.kind === 'window') { m = box(it.w, 110, Math.max(4, it.h), mat('window', C.window, { transparent: true, opacity: 0.55 })); m.position.y = 145; }
+      else if (it.kind === 'table') {
+        m = box(it.w, 4, it.h, mat('table', C.table)); m.position.y = 74;
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = box(4, 72, 4, mat('post', C.post)); l.position.set(sx * (it.w / 2 - 4), 36, sz * (it.h / 2 - 4)); g.add(l); }
+      } else if (it.kind === 'text') { m = null; }
+      else { m = box(it.w, 50, it.h, mat('misc', C.misc)); m.position.y = 25; }
+      if (m) {
+        g.add(m);
+        if (it.place) { m.userData = { place: it.place, code: it.label || 'Alan', n: it.n }; regPlace(it.place, m); }
+      }
+      if (it.label) { const s = sprite(it.label, it.kind === 'text' ? 16 : 11, { size: 56, color: '#3d3a35', bg: 'rgba(255,255,255,0.85)', weight: 600 }); s.position.set(0, it.kind === 'wall' ? 268 : it.kind === 'door' ? 220 : it.kind === 'window' ? 215 : it.kind === 'table' ? 95 : 30, 0); g.add(s); }
     }
-    if (it.label) { const s = sprite(it.label, it.kind === 'text' ? 16 : 11, { size: 56, color: '#3d3a35', bg: 'rgba(255,255,255,0.85)', weight: 600 }); s.position.set(0, it.kind === 'wall' ? 268 : it.kind === 'door' ? 220 : it.kind === 'window' ? 215 : it.kind === 'table' ? 95 : 30, 0); g.add(s); }
+
+
+    if (!isFinite(minX)) { minX = 0; minZ = 0; maxX = 600; maxZ = 400; }
+    const b = { minX: minX - PAD, maxX: maxX + PAD, minZ: minZ - PAD, maxZ: maxZ + PAD };
+    const dx = offX - b.minX; rg.position.x = dx;
+    const fw = b.maxX - b.minX, fd = b.maxZ - b.minZ, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), mat('floor', C.floor, { roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; rg.add(floor);
+    if (many) { floor.userData = { room: room.id, code: room.name }; st.pickables.push(floor); }
+    const size = Math.ceil(Math.max(fw, fd) / 100) * 100;
+    const grid = new THREE.GridHelper(size, size / 50, C.gridMajor, C.gridMinor);
+    grid.position.set(cx, 0.15, cz); grid.material.transparent = true; grid.material.opacity = 0.6; rg.add(grid);
+    if (many) { // depo adı, zeminin arka kenarında
+      const lbl = sprite(room.name, 34, { size: 96, color: '#ffffff', bg: '#2b2d31', weight: 700, pad: 24 });
+      lbl.position.set(cx, 320, b.minZ + 20); rg.add(lbl);
+    }
+    const wb = { minX: b.minX + dx, maxX: b.maxX + dx, minZ: b.minZ, maxZ: b.maxZ };
+    st.roomBounds.set(room.id, wb);
+    all.minX = Math.min(all.minX, wb.minX); all.maxX = Math.max(all.maxX, wb.maxX); all.minZ = Math.min(all.minZ, wb.minZ); all.maxZ = Math.max(all.maxZ, wb.maxZ);
+    offX = wb.maxX + GAP;
   }
+  st.bounds = all;
 
-  if (!isFinite(minX)) { minX = 0; minZ = 0; maxX = 600; maxZ = 400; }
-  const pad = 120;
-  st.bounds = { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
-  const fw = st.bounds.maxX - st.bounds.minX, fd = st.bounds.maxZ - st.bounds.minZ;
-  const cx = (st.bounds.minX + st.bounds.maxX) / 2, cz = (st.bounds.minZ + st.bounds.maxZ) / 2;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), mat('floor', C.floor, { roughness: 1 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; root.add(floor);
-  const size = Math.ceil(Math.max(fw, fd) / 100) * 100;
-  const grid = new THREE.GridHelper(size, size / 50, C.gridMajor, C.gridMinor);
-  grid.position.set(cx, 0.15, cz); grid.material.transparent = true; grid.material.opacity = 0.6; root.add(grid);
-
-  // gölge kutusu sahneyi kapsasın
+  // gölge kutusu tüm sahneyi kapsasın
+  const fw = all.maxX - all.minX, fd = all.maxZ - all.minZ, cx = (all.minX + all.maxX) / 2, cz = (all.minZ + all.maxZ) / 2;
   const sun = st.sun, ext = Math.max(fw, fd) / 2 + 100;
   sun.position.set(cx + 400, 900, cz + 600); sun.target.position.set(cx, 0, cz);
-  Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: 3000 });
+  Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: 4000 });
   sun.shadow.camera.updateProjectionMatrix();
 }
 
@@ -234,17 +253,35 @@ function setHits(hits) {
   }
 }
 
-function fit() {
-  const b = st.bounds;
+function viewFor(b) {
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
-  st.controls.target.set(cx, 60, cz);
-  const dir = new THREE.Vector3(1, 0.82, 1).normalize();
-  const dist = span * 1.6 + 300;
-  st.cam.position.copy(st.controls.target).addScaledVector(dir, dist);
-  if (st.cam.isOrthographicCamera) { st.cam.zoom = 1; st.frustum = span * 0.36 + 60; }
+  const target = new THREE.Vector3(cx, 60, cz);
+  const pos = target.clone().addScaledVector(new THREE.Vector3(1, 0.82, 1).normalize(), span * 1.6 + 300);
+  return { target, pos, frustum: span * 0.36 + 60 };
+}
+function applyView(v) {
+  st.controls.target.copy(v.target); st.cam.position.copy(v.pos);
+  if (st.cam.isOrthographicCamera) { st.cam.zoom = 1; st.cam.updateProjectionMatrix(); }
+  st.frustum = v.frustum;
+  resize(); st.controls.update();
+}
+// Seçili depoya (yoksa tüm sahneye) bak; animate=true ise kamera kayarak gider
+function fit(animate = false, bounds = null) {
+  const v = viewFor(bounds || st.roomBounds?.get(st.focus) || st.bounds);
+  if (!animate) { st.anim = null; applyView(v); return; }
+  const z = st.cam.isOrthographicCamera ? st.cam.zoom : 1;
+  if (st.cam.isOrthographicCamera) { st.frustum = (st.frustum || 600) / z; st.cam.zoom = 1; st.cam.updateProjectionMatrix(); }
+  st.anim = { t0: performance.now(), dur: 750, from: { target: st.controls.target.clone(), pos: st.cam.position.clone(), frustum: st.frustum || v.frustum }, to: v };
+}
+function stepAnim() {
+  const a = st.anim; if (!a) return;
+  const k = Math.min(1, (performance.now() - a.t0) / a.dur), e = 1 - Math.pow(1 - k, 3);
+  st.controls.target.lerpVectors(a.from.target, a.to.target, e);
+  st.cam.position.lerpVectors(a.from.pos, a.to.pos, e);
+  st.frustum = a.from.frustum + (a.to.frustum - a.from.frustum) * e;
   resize();
-  st.controls.update();
+  if (k >= 1) st.anim = null;
 }
 function resize() {
   if (!st) return;
@@ -263,6 +300,7 @@ function makeControls(cam) {
   c.enableDamping = true; c.dampingFactor = 0.08;
   c.maxPolarAngle = Math.PI / 2 - 0.04; c.minDistance = 80; c.maxDistance = 6000;
   c.zoomToCursor = true;
+  c.addEventListener('start', () => { if (st) st.anim = null; }); // kullanıcı tutunca geçiş dursun
   st.controls = c;
 }
 function setCamera(kind) {
@@ -297,9 +335,9 @@ function mount(host, data, opts = {}) {
   const persp = new THREE.PerspectiveCamera(40, 1.5, 5, 20000);
   const tip = document.createElement('div'); tip.className = 'tip3d'; tip.hidden = true;
   host.append(renderer.domElement, tip);
-  st = { host, renderer, scene, root, sun, hemi, data, roomKey: data.roomKey, iso, persp, cam: iso, opts, tip, pins: [], hits: new Set(), ray: new THREE.Raycaster(), places: new Map(), pickables: [], rackTop: new Map() };
+  st = { host, renderer, scene, root, sun, hemi, data, focus: data.focus, anim: null, iso, persp, cam: iso, opts, tip, pins: [], hits: new Set(), ray: new THREE.Raycaster(), places: new Map(), pickables: [], rackTop: new Map() };
   st.rackTopOf = (m) => { // nesnenin ait olduğu rafın üstü (dünya y)
-    let g = m; while (g.parent && g.parent !== st.root) g = g.parent;
+    let g = m; while (g.parent && g.parent !== st.root && !g.parent.userData.isRoom) g = g.parent;
     let max = 0; g.traverse((o) => { if (o.isMesh && o.geometry?.parameters?.height) { const p = new THREE.Vector3(); o.getWorldPosition(p); max = Math.max(max, p.y + o.geometry.parameters.height / 2); } });
     return max + 18;
   };
@@ -316,6 +354,7 @@ function mount(host, data, opts = {}) {
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
     const u = pickAt(e);
     if (u && (u.place || u.cell)) st.opts.onPick?.(u.place || null, u.cell || null);
+    else if (u && u.room != null) st.opts.onRoom?.(u.room);
   });
   let pend = false;
   renderer.domElement.addEventListener('pointermove', (e) => {
@@ -340,6 +379,7 @@ function mount(host, data, opts = {}) {
     const t = clock.getElapsedTime();
     hitMat.emissiveIntensity = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(t * 4));
     for (const p of st.pins) p.position.y = p.userData.baseY + Math.sin(t * 3) * 4;
+    stepAnim();
     st.controls.update();
     renderer.render(scene, st.cam);
   };
@@ -349,14 +389,15 @@ function update(data) {
   if (!st) return;
   st.data = data;
   build(data); setHits(data.hits);
-  if (data.roomKey !== st.roomKey) { st.roomKey = data.roomKey; fit(); }
+  if (data.focus !== st.focus) { st.focus = data.focus; fit(true); }
 }
 const store3d = { get: () => { try { return JSON.parse(localStorage.getItem('cam3d')); } catch { return null; } }, set: (v) => localStorage.setItem('cam3d', JSON.stringify(v)) };
 
 window.Room3D = {
   mount, update, setHits, setTheme,
   setCamera: (k) => { store3d.set(k); setCamera(k); },
-  reset: () => st && fit(),
+  reset: () => st && fit(true),
+  showAll: () => st && fit(true, st.bounds),
   get mounted() { return !!st; },
 };
 window.dispatchEvent(new Event('room3d-ready'));

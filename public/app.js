@@ -53,6 +53,9 @@ const ICONS = {
   box: '<path d="M3 8l9-4 9 4v9l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v9"/>',
   move: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  paste: '<path d="M9 4h6v3H9z"/><path d="M15 5h3v15H6V5h3"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
 };
 const icon = (n, cls = '') => h('span', { class: 'ic ' + cls, 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>` });
 const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { class: 'btn ' + cls, onclick, title: title || null, type: 'button' }, ic ? icon(ic) : null, label);
@@ -696,6 +699,75 @@ function openPicker(placeId) {
 let roomMode = store.get('roomMode', '3d');
 let selRoom = null;
 let room3dHost = null;
+// ---------- Plan: kopyala / yapıştır / çoğalt / sil / klavye ----------
+let planClip = null; // { kind, id, label, n }
+function planSel() {
+  if (!selRoom) return null;
+  return selRoom.kind === 'rack' ? S.racks.find((r) => r.id === selRoom.id) : S.roomItems.find((i) => i.id === selRoom.id);
+}
+const DECOR_NAMES = { wall: 'Duvar', door: 'Kapı', window: 'Pencere', table: 'Masa', text: 'Yazı', floor: 'Alan', box: 'Alan' };
+const objName = (kind, o) => (kind === 'rack' ? `${o.name} rafı` : o.label || DECOR_NAMES[o.kind] || 'Nesne');
+function planCopy() {
+  const o = planSel(); if (!o) return toast('Önce plandan bir raf veya nesne seçin', true);
+  planClip = { kind: selRoom.kind, id: o.id, label: objName(selRoom.kind, o), n: 0 };
+  toast(`${planClip.label} kopyalandı · Ctrl+V ile yapıştırın`); renderRoom();
+}
+async function planPaste() {
+  if (!planClip) return;
+  const src = planClip.kind === 'rack' ? S.racks.find((r) => r.id === planClip.id) : S.roomItems.find((i) => i.id === planClip.id);
+  if (!src) { planClip = null; renderRoom(); return toast('Kopyalanan nesne artık yok', true); }
+  // aynı depoda: her yapıştırma biraz kayık konur; başka depoda: aynı yere
+  const k = ++planClip.n, same = src.room_id === roomId;
+  const x = same ? src.x + 40 * k : src.x, y = same ? src.y + 40 * k : src.y;
+  if (planClip.kind === 'rack') {
+    const r = await api('POST', `/api/racks/${src.id}/copy`, { room_id: roomId, x, y });
+    selRoom = { kind: 'rack', id: r.id }; toast(`${r.name} rafı oluşturuldu (${src.name} rafının kopyası)`);
+  } else {
+    const r = await api('POST', '/api/room-items', { kind: src.kind, label: src.label, x, y, w: src.w, h: src.h, rot: src.rot, room_id: roomId });
+    selRoom = { kind: 'item', id: r.id }; toast(`${objName('item', src)} yapıştırıldı`);
+  }
+  await load();
+}
+async function planDuplicate() {
+  const o = planSel(); if (!o) return;
+  const keep = planClip;
+  planClip = { kind: selRoom.kind, id: o.id, label: objName(selRoom.kind, o), n: 0 };
+  try { await planPaste(); } finally { planClip = keep || null; renderRoom(); }
+}
+async function planDelete() {
+  const o = planSel(); if (!o) return;
+  if (selRoom.kind === 'rack') {
+    if (!confirm(`${o.name} rafı silinsin mi?\n(İçinde parça kayıtlı yer varsa silinmez.)`)) return;
+    await api('DELETE', '/api/racks/' + o.id);
+  } else await api('DELETE', '/api/room-items/' + o.id);
+  if (planClip?.id === o.id && planClip.kind === selRoom.kind) planClip = null;
+  selRoom = null; load();
+}
+let nudgeTimer = null;
+function planKeys(e) {
+  if (view !== 'room' || roomMode !== 'plan' || !editMode || isOpen() || picking) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (ctrl && key === 'c') { if (selRoom) { e.preventDefault(); planCopy(); } return; }
+  if (ctrl && key === 'v') { if (planClip) { e.preventDefault(); planPaste(); } return; }
+  if (ctrl && key === 'd') { if (selRoom) { e.preventDefault(); planDuplicate(); } return; }
+  if (ctrl) return;
+  const o = planSel(); if (!o) return;
+  const url = (selRoom.kind === 'rack' ? '/api/racks/' : '/api/room-items/') + o.id;
+  if (e.key === 'Delete') { e.preventDefault(); planDelete(); return; }
+  if (e.key === 'Escape') { selRoom = null; renderRoom(); return; }
+  if (key === 'r') { e.preventDefault(); api('PUT', url, { rot: norm360(o.rot + 90) }).then(load); return; }
+  const d = e.shiftKey ? 1 : 10, mv = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+  if (!mv) return;
+  e.preventDefault();
+  o.x = Math.max(0, o.x + mv[0]); o.y = Math.max(0, o.y + mv[1]);
+  renderRoom();
+  clearTimeout(nudgeTimer); dragging = true;
+  nudgeTimer = setTimeout(() => api('PUT', url, { x: o.x, y: o.y }).finally(() => { dragging = false; }), 350);
+}
+document.addEventListener('keydown', planKeys);
+
 function renderRoom() {
   const root = $('#view-room');
   const seg = h('div', { class: 'seg' },
@@ -707,24 +779,27 @@ function renderRoom() {
       btn('İzometrik', () => window.Room3D?.setCamera('iso'), 'ghost small'),
       btn('Perspektif', () => window.Room3D?.setCamera('persp'), 'ghost small'),
       btn('Ortala', () => window.Room3D?.reset(), 'ghost small', 'rotate'),
-      h('span', { class: 'hint' }, 'Sol tık + sürükle: döndür · Sağ tık + sürükle: kaydır · Tekerlek: yakınlaştır. Rafa tıklayınca o göze gidilir. Yerleşimi "Plan" sekmesinde değiştirin.'));
+      S.rooms.length > 1 ? btn('Tüm depolar', () => window.Room3D?.showAll(), 'ghost small', 'layers', 'Bütün depoları birlikte göster') : null,
+      h('span', { class: 'hint' }, 'Sol tık + sürükle: döndür · Sağ tık + sürükle: kaydır · Tekerlek: yakınlaştır. Rafa tıklayınca o göze gidilir.'
+        + (S.rooms.length > 1 ? ' Depolar yan yana durur; bir deponun zeminine veya üstteki sekmesine tıklayınca o depoya yaklaşılır.' : ' Yerleşimi "Plan" sekmesinde değiştirin.')));
     root.replaceChildren(roomBar(), bar, room3dHost);
-    const start = () => window.Room3D.mount(room3dHost, scene3d(), { onPick: pick3d });
+    const start = () => window.Room3D.mount(room3dHost, scene3d(), { onPick: pick3d, onRoom: (id) => { if (id !== roomId) setRoom(id); } });
     if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
     return;
   }
   renderPlan(root, seg);
 }
 // 3B sahne için veri
+// Tüm depolar birlikte çizilir (yan yana); kamera seçili depoya odaklanır
 function scene3d() {
+  const rackData = (rk) => ({
+    ...rk,
+    cells: S.cells.filter((c) => c.rack_id === rk.id).map((c) => ({ ...c, code: cellCode(c), places: (idx.placesOf.get(c.id) || []).map((pl) => ({ ...pl, code: locCode(pl.id), n: (idx.partsAt.get(pl.id) || []).length })) })),
+  });
+  const itemData = (it) => ({ ...it, place: idx.itemPlace.get(it.id)?.id || null, n: (idx.partsAt.get(idx.itemPlace.get(it.id)?.id) || []).length });
   return {
-    roomKey: roomId,
-    racks: roomRacks().map((rk) => ({
-      ...rk,
-      code: (cell) => cellCode(cell),
-      cells: S.cells.filter((c) => c.rack_id === rk.id).map((c) => ({ ...c, code: cellCode(c), places: (idx.placesOf.get(c.id) || []).map((pl) => ({ ...pl, code: locCode(pl.id), n: (idx.partsAt.get(pl.id) || []).length })) })),
-    })),
-    items: roomItems().map((it) => ({ ...it, place: idx.itemPlace.get(it.id)?.id || null, n: (idx.partsAt.get(idx.itemPlace.get(it.id)?.id) || []).length })),
+    focus: roomId,
+    rooms: S.rooms.map((r) => ({ id: r.id, name: r.name, racks: S.racks.filter((x) => x.room_id === r.id).map(rackData), items: S.roomItems.filter((i) => i.room_id === r.id).map(itemData) })),
     hits: hitLocs(),
   };
 }
@@ -874,18 +949,23 @@ function renderPlan(root, seg) {
       if (selRoom.kind === 'rack') {
         const save = (b) => api('PUT', '/api/racks/' + sel.id, b);
         box.append(h('b', {}, `${sel.name} rafı`), h('span', { class: 'hint' }, 'Açı'), angle(sel, save), h('span', { class: 'unit' }, '°'),
-          btn('90°', () => save({ rot: sel.rot + 90 }).then(load), 'small', 'rotate', '90° döndür'));
+          btn('90°', () => save({ rot: sel.rot + 90 }).then(load), 'small', 'rotate', '90° döndür (R)'),
+          btn('Kopyala', planCopy, 'small', 'copy', 'Kopyala (Ctrl+C)'), btn('Çoğalt', planDuplicate, 'small', 'layers', 'Kopyasını hemen ekle (Ctrl+D)'),
+          btn('Sil', planDelete, 'danger small', 'trash', 'Sil (Delete)'));
       } else {
         const save = (b) => api('PUT', '/api/room-items/' + sel.id, b);
         const num = (k) => h('input', { type: 'number', min: 10, step: 5, value: sel[k], style: 'width:76px', onchange: (e) => save({ [k]: e.target.value }).then(load) });
         box.append(h('input', { value: sel.label, placeholder: 'Etiket', style: 'width:140px', onchange: (e) => save({ label: e.target.value }).then(load) }),
           h('span', { class: 'hint' }, 'Uzunluk'), num('w'), h('span', { class: 'hint' }, 'Kalınlık'), num('h'),
           h('span', { class: 'hint' }, 'Açı'), angle(sel, save), h('span', { class: 'unit' }, '°'),
-          btn('90°', () => save({ rot: sel.rot + 90 }).then(load), 'small', 'rotate', '90° döndür'),
-          btn('Sil', () => api('DELETE', '/api/room-items/' + sel.id).then(() => { selRoom = null; load(); }), 'danger small', 'trash'));
+          btn('90°', () => save({ rot: sel.rot + 90 }).then(load), 'small', 'rotate', '90° döndür (R)'),
+          btn('Kopyala', planCopy, 'small', 'copy', 'Kopyala (Ctrl+C)'), btn('Çoğalt', planDuplicate, 'small', 'layers', 'Kopyasını hemen ekle (Ctrl+D)'),
+          btn('Sil', planDelete, 'danger small', 'trash', 'Sil (Delete)'));
       }
       bar.append(box);
     } else bar.append(h('span', { class: 'hint' }, 'Nesneyi sürükleyerek taşıyın (1 kare = 20 cm). Seçince kenar/köşe tutamaçlarından boyutlandırın, üstteki yuvarlak düğmeden döndürün. Turuncu çizgi rafın ön yüzüdür.'));
+    if (planClip) bar.append(btn(`Yapıştır: ${planClip.label}`, planPaste, 'ghost small', 'paste', 'Yapıştır (Ctrl+V). Başka depoya geçip de yapıştırabilirsiniz.'));
+    bar.append(h('span', { class: 'hint keys' }, 'Kısayollar: Ctrl+C kopyala · Ctrl+V yapıştır · Ctrl+D çoğalt · R 90° · Ok tuşları 10 cm (Shift 1 cm) · Delete sil · Esc seçimi bırak'));
   } else bar.append(h('span', { class: 'hint' }, 'Rafa tıklayınca önden görünümüne gidilir. Arama yapınca parçanın olduğu raf bölümü turuncu olur. Düzenlemek için sağ üstten "Düzenle"yi açın.'));
   root.replaceChildren(roomBar(), bar, h('div', { class: 'plan-wrap' }, room));
 }

@@ -392,6 +392,20 @@ route('DELETE', '/api/racks/:id', ({ params }) => tx(() => {
   q(`DELETE FROM racks WHERE id = ?`).run(params.id);
   return { ok: true };
 }));
+// Raf kopyalama: aynı ölçü, açı ve göz düzeni (kutu/çekmece); parçalar ve özel göz adları kopyalanmaz.
+// Yeni raf hedef depodaki ilk boş harfi alır (A, B varsa C; C silinirse sonraki kopya yine C olur).
+route('POST', '/api/racks/:id/copy', ({ params, body }) => tx(() => {
+  const src = q(`SELECT * FROM racks WHERE id = ?`).get(params.id);
+  if (!src) throw new HttpError(404, 'Raf yok');
+  const roomId = Number(body.room_id) || src.room_id;
+  if (!q(`SELECT 1 FROM rooms WHERE id = ?`).get(roomId)) throw new HttpError(404, 'Depo yok');
+  const r = rackOut(src), name = nextRackName(roomId);
+  const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot }, r.col_w, r.row_h, roomId);
+  const upd = q(`UPDATE cells SET kind = ?, layout = ? WHERE rack_id = ? AND zone = ? AND r = ? AND c = ?`);
+  for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(src.id)) upd.run(c.kind, c.layout, id, c.zone, c.r, c.c);
+  for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(id)) syncCellPlaces(c);
+  return { id, name };
+}));
 route('POST', '/api/racks/:id/move', ({ params, body }) => {
   const me = q(`SELECT room_id FROM racks WHERE id = ?`).get(params.id);
   const all = q(`SELECT id FROM racks WHERE room_id = ? ORDER BY sort, id`).all(me?.room_id ?? 0).map((r) => r.id);
@@ -440,7 +454,7 @@ route('DELETE', '/api/places/:id/parts/:part', ({ params }) => {
 route('POST', '/api/room-items', ({ body }) => tx(() => {
   const kind = str(body.kind) || 'box';
   const id = Number(q(`INSERT INTO room_items (room_id, kind, label, x, y, w, h, rot) VALUES (?,?,?,?,?,?,?,?)`)
-    .run(Number(body.room_id) || 1, kind, str(body.label), Math.round(+body.x) || 20, Math.round(+body.y) || 20, clamp(body.w || 80, 10, 3000), clamp(body.h || 40, 10, 3000), 0).lastInsertRowid);
+    .run(Number(body.room_id) || 1, kind, str(body.label), Math.round(+body.x) || 20, Math.round(+body.y) || 20, clamp(body.w || 80, 10, 3000), clamp(body.h || 40, 10, 3000), rot90(body.rot ?? 0)).lastInsertRowid);
   if (kind === 'floor') q(`INSERT INTO places (item_id) VALUES (?)`).run(id);
   return { id };
 }));

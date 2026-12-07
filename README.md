@@ -29,6 +29,13 @@ Arama kutusuna PN, ad, model veya teknisyenin getirdiği alternatif PN yazınca 
 
 **Oda** görünümünde depo 3B (izometrik) veya plan olarak görülür. Planda (Düzenle açıkken) raflar, duvar, kapı, pencere, masa ve yazı yerleştirilir. Seçilen nesne kenar/köşe tutamaçlarından boyutlandırılır, üstteki yuvarlak düğmeden istenen açıya döndürülür (Shift ile serbest açı).
 
+Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
+- **Ctrl+C / Ctrl+V:** kopyala, yapıştır. Raf kopyası aynı ölçü, açı ve çekmece/kutu düzeniyle, depodaki ilk boş harfle oluşur (A ve B varsa C; C silinirse sonraki kopya yine C olur). Parçalar kopyalanmaz. Başka depoya geçip yapıştırmak da olur.
+- **Ctrl+D:** çoğalt (kopyala + yapıştır tek adımda)
+- **R:** 90° döndür · **Ok tuşları:** 10 cm kaydır (Shift ile 1 cm) · **Delete:** sil · **Esc:** seçimi bırak
+
+3B görünümde tüm depolar yan yana durur. Bir deponun zeminine veya üstteki depo sekmesine tıklayınca kamera o depoya yaklaşır; **Tüm depolar** düğmesi hepsini birlikte gösterir.
+
 Sağ üstteki ay/güneş düğmesi koyu ve açık tema arasında geçiş yapar.
 
 ## Yeni model: parça bilgisi ve resimleri ekleme (katalog paketi)
