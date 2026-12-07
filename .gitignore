@@ -26,3 +26,8 @@ cert/
 
 # Sonradan eklenen katalog paketleri (resimler büyük) - repoya girmez
 katalog/
+
+# Taşıma için hazırlanan arşivler (export.7z vb.) - repoya girmez
+*.7z
+*.zip
+*.rar

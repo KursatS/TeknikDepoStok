@@ -38,7 +38,7 @@ function setTheme(t) {
 function labelTexture(text, { size = 64, color = '#1c1b19', bg = null, weight = 600, pad = 14 } = {}) {
   const cv = document.createElement('canvas');
   const ctx = cv.getContext('2d');
-  const font = `${weight} ${size}px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif`;
+  const font = `${weight} ${size}px "Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif`;
   ctx.font = font;
   const w = Math.ceil(ctx.measureText(text).width) + pad * 2, hgt = Math.ceil(size * 1.35) + pad;
   cv.width = w; cv.height = hgt;
@@ -306,6 +306,8 @@ function mount(host, data, opts = {}) {
   makeControls(iso);
   if (store3d.get() === 'persp') { st.cam = persp; makeControls(persp); }
   build(data); setHits(data.hits); fit();
+  // yazı tipi yüklenince etiketleri yeniden çiz
+  document.fonts?.ready.then(() => { if (st?.data) { build(st.data); setHits(st.hits); } });
   new ResizeObserver(resize).observe(host);
 
   let down = null;
