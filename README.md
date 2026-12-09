@@ -41,6 +41,10 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 - Parça aranınca o parçanın olmadığı raflar saydamlaşır. Sonuca tıklayınca kamera çekmecenin olduğu rafın önüne gider ve çekmeceye bakar.
 - Düzenle açıkken raf veya nesne 3B'de tutulup sürüklenerek taşınır (10 cm adım). **R** seçiliyi 90° döndürür, **Esc** seçimi bırakır. Boş yeri sürüklemek kamerayı döndürür.
 
+**Göz numaralama yönü:** göz numaraları sütun sütun gider (1, 2, 3 üst üste, 4 yandaki sütunun üstü). Varsayılan olarak rafa önden bakınca sol üstten başlar; arka arkaya duran raflarda karşı rafın numarası pencere tarafından başlasın diye raf ayarlarından (Düzenle → rafın dişli düğmesi) **Numaralama sağdan başlasın** işaretlenir.
+
+**Sayım dosyasını aktarma:** `python tools/sayim-aktar.py` (deneme, hiçbir şey değiştirmez) ve `--apply` (uygular). Sunucu çalışırken DEPO_SAYIM.xlsx'teki raf konumlarına göre parçaları gözlere koyar; katalogda olmayanları ekler, uygun olmayan satırları `DEPO_SAYIM_RAPOR.txt` dosyasına yazar. Seçenekler dosyanın başındaki açıklamada.
+
 **Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca şunlar görünür:
 - yer tarifi, örneğin "A rafı · Soldan 2. sütun, yukarıdan 1. kat · Yukarıdan 2. sıra, soldan 1. çekmece"
 - rafın önden küçük şeması ve gözün içindeki çekmece/kutu dizilimi (bulunan yer turuncu)

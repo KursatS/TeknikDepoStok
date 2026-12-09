@@ -258,6 +258,8 @@ body.searching .thumbs .thumb { filter: grayscale(.6); }
 .sheet-a { display: flex; gap: 6px; align-items: center; }
 .lead { color: var(--ink-2); margin: -6px 0 16px; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.field.check { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.field.check .fhint { flex-basis: 100%; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
 .flabel { font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }

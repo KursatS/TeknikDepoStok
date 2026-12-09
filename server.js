@@ -101,6 +101,8 @@ const addCol = (table, col, def) => {
 };
 // Katalog alanları
 addCol('parts', 'category', "TEXT NOT NULL DEFAULT ''");
+// Göz numaralaması: 0 = önden bakınca soldan, 1 = sağdan başlar (örn. B1 rafın en sağ üstünde)
+addCol('racks', 'rev', 'INTEGER NOT NULL DEFAULT 0');
 addCol('parts', 'name_en', "TEXT NOT NULL DEFAULT ''");
 addCol('parts', 'images', "TEXT NOT NULL DEFAULT '[]'");
 addCol('parts', 'info', "TEXT NOT NULL DEFAULT '{}'");
@@ -186,7 +188,7 @@ const cellPositions = (cell) => {
 function cellCode(cell, rack) {
   if (cell.zone === 'top') return `${rack.name} raf üstü`;
   if (cell.zone === 'floor') return `${rack.name} raf dibi`;
-  return cell.label || `${rack.name}-${cell.c * rack.nrows + cell.r + 1}`;
+  return cell.label || `${rack.name}-${(rack.rev ? rack.ncols - 1 - cell.c : cell.c) * rack.nrows + cell.r + 1}`;
 }
 function placeCode(placeId) {
   const p = q(`SELECT * FROM places WHERE id = ?`).get(placeId);
@@ -249,9 +251,9 @@ const nextRackName = (roomId = 1) => {
 function addRack(name, cols = 3, rows = 3, pos = {}, colW = [], rowH = [], roomId = 1) {
   const sort = q(`SELECT COALESCE(MAX(sort), 0) + 1 n FROM racks WHERE room_id = ?`).get(roomId).n;
   const nc = clamp(cols, 1, 60), nr = clamp(rows, 1, 20);
-  const id = Number(q(`INSERT INTO racks (room_id, name, sort, ncols, nrows, col_w, row_h, depth, x, y, rot) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+  const id = Number(q(`INSERT INTO racks (room_id, name, sort, ncols, nrows, col_w, row_h, depth, x, y, rot, rev) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(roomId, name, sort, nc, nr, JSON.stringify(parseNums(colW, nc, DEF_COL, 10, 400)), JSON.stringify(parseNums(rowH, nr, DEF_ROW, 10, 250)),
-      clamp(pos.depth ?? 45, 15, 200), Math.round(+(pos.x ?? 60)) || 0, Math.round(+(pos.y ?? 60 + (sort - 1) * 140)) || 0, rot90(pos.rot ?? 0)).lastInsertRowid);
+      clamp(pos.depth ?? 45, 15, 200), Math.round(+(pos.x ?? 60)) || 0, Math.round(+(pos.y ?? 60 + (sort - 1) * 140)) || 0, rot90(pos.rot ?? 0), pos.rev ? 1 : 0).lastInsertRowid);
   ensureRackCells(id);
   return id;
 }
@@ -380,10 +382,10 @@ route('PUT', '/api/racks/:id', ({ params, body }) => tx(() => {
   const name = body.name != null ? str(body.name).toUpperCase() || r.name : r.name;
   if (name !== r.name && q(`SELECT 1 FROM racks WHERE room_id = ? AND name = ?`).get(r.room_id, name)) throw new HttpError(400, `Bu depoda ${name} rafı zaten var`);
   const nc = clamp(body.cols ?? r.ncols, 1, 60), nr = clamp(body.rows ?? r.nrows, 1, 20);
-  q(`UPDATE racks SET name = ?, ncols = ?, nrows = ?, col_w = ?, row_h = ?, depth = ?, x = ?, y = ?, rot = ? WHERE id = ?`).run(
+  q(`UPDATE racks SET name = ?, ncols = ?, nrows = ?, col_w = ?, row_h = ?, depth = ?, x = ?, y = ?, rot = ?, rev = ? WHERE id = ?`).run(
     name, nc, nr,
     JSON.stringify(parseNums(body.col_w ?? r.col_w, nc, DEF_COL, 10, 400)), JSON.stringify(parseNums(body.row_h ?? r.row_h, nr, DEF_ROW, 10, 250)),
-    clamp(body.depth ?? r.depth, 15, 200), Math.round(+(body.x ?? r.x)) || 0, Math.round(+(body.y ?? r.y)) || 0, rot90(body.rot ?? r.rot), r.id);
+    clamp(body.depth ?? r.depth, 15, 200), Math.round(+(body.x ?? r.x)) || 0, Math.round(+(body.y ?? r.y)) || 0, rot90(body.rot ?? r.rot), body.rev != null ? (body.rev ? 1 : 0) : r.rev, r.id);
   ensureRackCells(r.id);
   return { ok: true };
 }));
@@ -400,7 +402,7 @@ route('POST', '/api/racks/:id/copy', ({ params, body }) => tx(() => {
   const roomId = Number(body.room_id) || src.room_id;
   if (!q(`SELECT 1 FROM rooms WHERE id = ?`).get(roomId)) throw new HttpError(404, 'Depo yok');
   const r = rackOut(src), name = nextRackName(roomId);
-  const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot }, r.col_w, r.row_h, roomId);
+  const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot, rev: src.rev }, r.col_w, r.row_h, roomId);
   const upd = q(`UPDATE cells SET kind = ?, layout = ? WHERE rack_id = ? AND zone = ? AND r = ? AND c = ?`);
   for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(src.id)) upd.run(c.kind, c.layout, id, c.zone, c.r, c.c);
   for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(id)) syncCellPlaces(c);

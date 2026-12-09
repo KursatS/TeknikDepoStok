@@ -128,7 +128,9 @@ const roomItems = () => S.roomItems.filter((i) => i.room_id === roomId);
 
 // ---------- adlandırma: A-4 · Çekmece B3 ----------
 // Hücreler sütun sütun numaralanır: 1. sütun yukarıdan aşağı A-1, A-2, A-3; 2. sütun A-4…
-const cellNo = (cell, rk) => cell.c * rk.nrows + cell.r + 1;
+// rev: numara önden bakınca sağdan başlar (örn. B1 rafın en sağ üstü, pencere tarafı)
+const colNo = (rk, c) => (rk.rev ? rk.ncols - 1 - c : c);
+const cellNo = (cell, rk) => colNo(rk, cell.c) * rk.nrows + cell.r + 1;
 function cellCode(cell) {
   const rk = idx.rack.get(cell.rack_id);
   if (cell.zone === 'top') return `${rk.name} raf üstü`;
@@ -596,15 +598,17 @@ function editRack(rk) {
   const cols = h('input', { type: 'number', min: 1, max: 60, value: rk.ncols, style: 'width:80px' });
   const rows = h('input', { type: 'number', min: 1, max: 20, value: rk.nrows, style: 'width:80px' });
   const depth = h('input', { type: 'number', min: 15, max: 200, value: rk.depth, style: 'width:80px' });
+  const rev = h('input', { type: 'checkbox' }); rev.checked = !!rk.rev;
   const colw = h('input', { value: rk.col_w.join(', ') });
   const rowh = h('input', { value: rk.row_h.join(', ') });
   openSheet(h('div', {}, sheetHead(`${rk.name} rafı`, 'Raf ayarları'),
     h('div', { class: 'row' }, field('Harf', name), field('Sütun', cols), field('Kat', rows), field('Derinlik (cm)', depth)),
+    h('label', { class: 'field check' }, rev, h('span', {}, 'Numaralama sağdan başlasın'), h('span', { class: 'fhint' }, 'Rafa önden bakınca 1 numaralı göz sağ üstteyse işaretleyin (arka arkaya duran raflarda genelde bir rafta soldan, diğerinde sağdan başlar).')),
     field('Sütun genişlikleri (cm, soldan sağa)', colw, 'Raf görünümünde sütun çizgilerini sürükleyerek de ayarlanır.'),
     field('Kat yükseklikleri (cm, yukarıdan aşağı)', rowh),
     h('div', { class: 'actions' },
       btn('Kaydet', async () => {
-        await api('PUT', '/api/racks/' + rk.id, { name: name.value, cols: cols.value, rows: rows.value, depth: depth.value, col_w: colw.value.split(/[,\s]+/).filter(Boolean), row_h: rowh.value.split(/[,\s]+/).filter(Boolean) });
+        await api('PUT', '/api/racks/' + rk.id, { name: name.value, cols: cols.value, rows: rows.value, depth: depth.value, rev: rev.checked ? 1 : 0, col_w: colw.value.split(/[,\s]+/).filter(Boolean), row_h: rowh.value.split(/[,\s]+/).filter(Boolean) });
         closeModal(); load();
       }, 'primary'),
       h('span', { class: 'grow' }),
@@ -938,7 +942,7 @@ function renderPlan(root, seg) {
       const hl = colCells.flatMap((cl) => (idx.placesOf.get(cl.id) || []).map((p) => p.id)).filter((id) => hits.has(id));
       return h('div', { class: 'pseg' + (hl.length ? ' hit' : ''), style: `width:${w}px`,
         onclick: (e) => { if (el.dataset.moved) return; e.stopPropagation(); if (editMode) { selRoom = { kind: 'rack', id: rk.id }; renderRoom(); } else gotoPlace(hl[0], colCells[0]?.id); } },
-      h('span', {}, `${rk.name}-${c * rk.nrows + 1}…${(c + 1) * rk.nrows}`), hl.length ? h('span', { class: 'phit' }, locCode(hl[0]) + (hl.length > 1 ? ` +${hl.length - 1}` : '')) : null);
+      h('span', {}, `${rk.name}-${colNo(rk, c) * rk.nrows + 1}…${(colNo(rk, c) + 1) * rk.nrows}`), hl.length ? h('span', { class: 'phit' }, locCode(hl[0]) + (hl.length > 1 ? ` +${hl.length - 1}` : '')) : null);
     });
     const zoneHit = ['top', 'floor'].some((z) => (idx.placesOf.get(idx.zone.get(`${rk.id}:${z}`)?.id) || []).some((p) => hits.has(p.id)));
     el.append(h('span', { class: 'pname' + (zoneHit ? ' hit' : '') }, rk.name), h('div', { class: 'psegs' }, segs), h('div', { class: 'pfront' }));
@@ -1390,7 +1394,7 @@ function miniRack(rk, cell) {
   const grid = h('div', { class: 'mrack-grid', style: `grid-template-columns:${rk.col_w.map((w) => w + 'fr').join(' ')};grid-template-rows:${rk.row_h.map((x) => x + 'fr').join(' ')}` });
   for (let r = 0; r < rk.nrows; r++) for (let c = 0; c < rk.ncols; c++) {
     const cl = idx.grid.get(`${rk.id}:${r}:${c}`);
-    grid.append(h('div', { class: 'mrack-c' + (cl && cl.id === cell.id ? ' hit' : ''), style: `grid-row:${r + 1};grid-column:${c + 1}` }, String(c * rk.nrows + r + 1)));
+    grid.append(h('div', { class: 'mrack-c' + (cl && cl.id === cell.id ? ' hit' : ''), style: `grid-row:${r + 1};grid-column:${c + 1}` }, String(colNo(rk, c) * rk.nrows + r + 1)));
   }
   return h('div', { class: 'mrack' },
     h('div', { class: 'mrack-zone' + (cell.zone === 'top' ? ' hit' : '') }, 'üst'),
