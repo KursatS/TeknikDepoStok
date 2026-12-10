@@ -602,3 +602,14 @@ body.mobile .answer { display: none; }
 .why-t.no::before { content: "! "; color: var(--accent); font-weight: 800; }
 body.mobile .modelview .mtile-name { font-size: 14px; }
 
+/* "burada yok" */
+.check-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+body.mobile .mloc .check-row .btn { flex: 1; min-height: 44px; justify-content: center; }
+.gone { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--danger-line); border-radius: var(--r2); background: var(--danger-soft); color: var(--ink); }
+.gone-li { align-items: flex-start !important; }
+
+/* uyduğu modeller */
+.fits { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.fits-t { width: 100%; font-size: 13.5px; font-weight: 650; color: var(--ink-2); }
+.fit { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--ink); font-size: 14px; font-weight: 650; }
+button.fit.more { cursor: pointer; color: var(--accent-ink); }

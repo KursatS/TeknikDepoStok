@@ -26,6 +26,17 @@ Kapatmak için açılan siyah pencereyi kapatın. Siyah pencerede diğer bilgisa
 
 Öneriler tahmindir: kaydetmeden önce resmi ve cihazı karşılaştırın.
 
+- **Bu parça başka modele de uyar mı:** parçayı açınca adının altında **Uyduğu modeller** yazar (katalogdaki bilgiye göre, her PN için ayrı).
+- **Parça yerinde çıkmadıysa:** yer kartının altındaki **Burada yok** ile işaretleyin (kayıt silinmez, sonraki aramalarda uyarı görünür). Parçayı başka yerde bulduysanız **Başka yerde buldum** deyip yeni yerini seçin; kayıt oraya taşınır. İşaretlenenlerin hepsi **⋯ → Yerinde bulunamayanlar** listesinde (telefonda arama ekranının altında) toplanır.
+
+## Gizlenen modeller
+
+Türkiye'de olmayan veya serviste onarılmayan modeller `tools/gizli-modeller.txt` dosyasında yazılıdır; bunlar model aramasında, parça listesindeki model süzgecinde ve **Uyduğu modeller** satırında görünmez. Parçalar silinmez, PN ve adla arama aynen çalışır. Bir modeli geri getirmek için satırını silip sayfayı yenilemek yeterlidir.
+
+`tools/populer-modeller.txt` Türkiye'de çok satılan modellerin sıralı listesidir: **Uyduğu modeller** satırında önce bunlar görünür, diğerleri **+N model daha** düğmesinin arkasında kalır.
+
+`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`09.01.1104 = S7 MaxV`).
+
 ## Parça adları
 
 Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça dişli kutusu (siyah) · Pearl · Global` (parça · cihaz kod adı · bölge; "Çin" = Mainland). Çeviri sözlükleri `tools/sozluk-adlar.txt` (tam ad) ve `tools/sozluk-kelimeler.txt` (kelime) dosyalarındadır; bir karşılığı düzeltip programı yeniden başlatınca o addaki bütün parçalar güncellenir. Elle değiştirdiğiniz adlara dokunulmaz. Eski adlar veritabanında saklanır; İngilizce adla arama da çalışır.

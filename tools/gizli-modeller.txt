@@ -1,0 +1,145 @@
+# Serviste görülmeyen modeller (Türkiye'de yok veya onarılmıyor).
+# Bunlar model aramasında ve "Uyduğu modeller" satırında gösterilmez.
+# Parçalar silinmez; PN ve adla arama aynen çalışır.
+# Bir modeli geri getirmek için satırını silin (ya da başına # koyun) ve sayfayı yenileyin.
+
+# Qrevo
+Qrevo 2 ProT
+Qrevo 2 ProX
+Qrevo 5AE
+Qrevo Curv 5XC
+Qrevo Curv S5X
+Qrevo Edge S5A
+Qrevo S ProA
+Qrevo S ProH
+Qrevo S ProX
+Qrevo S5V
+
+# Q serisi
+Q10 Max+
+Q10 PF
+Q10 PF+
+Q10 S5
+Q10 S5+
+Q10 VF
+Q10 VF+
+Q10 VSF+
+Q10 X5
+Q10 X5+
+Q10P+
+Q10V
+Q10V+
+
+# QR, QV, QX
+QR 5T7
+QR 598
+QR 798
+QR T78
+QV 35A
+QV 35S
+QX Revo Arc
+QX Revo Max
+QX Revo Plus
+QX Revo Ultra
+QX Revo Ultra 2
+
+# G serisi
+G10
+G10 Plus
+G10S
+G10S Auto
+G10S Pro
+G10S Pure
+G20
+G20 Max
+G20S
+G20S Ultra
+G30
+G30 U
+G30S Pro
+G30Space
+
+# P serisi
+P10
+P10 Max
+P10 Pro
+P10S
+P10S Pro
+P10S Pro Plus
+P10S Pure
+P20
+P20 Max
+P20 Plus
+P20 Pro
+P20 Ultra
+P20 Ultra Plus
+
+# T ve V serisi
+T7 Pro
+T7S
+T7S Plus
+T8
+T8 Plus
+V20
+
+# Islak-kuru yer yıkama
+A10
+A10 Plus
+A10 Ultra
+A10 UltraE
+A20
+A20 Air
+A20 Pro
+A30
+A30 2.0
+A30 Combo
+A30 Lite
+A30 Muse
+A30 Pro
+A30 Pro 2.0
+A30 Pro CE
+A30 Pro Combo
+A30 Pro Steam
+A30 Pro Steam2.0
+A30 Pro Turbo
+A30 Pro Ultra
+A30 Pure
+A30 SE
+A30 U
+A30CE
+U10
+
+# Dikey süpürge
+H50
+H50 Pro
+H50 Ultra
+Aries
+Aries Lite
+
+# Çamaşır makinesi
+H1
+H1 Air
+H1 Lite
+H1 neo
+HOPE Pro
+M1
+M1 Pure
+M1S
+M1S Pure
+M1S Ultra
+Q1
+Q1 Hello Kitty
+Q1 plus
+Q1M
+Z1 Plus
+Z1 Pro
+Z1 Ultra
+Zeo Lite
+Zeo mini
+Zeo One
+Zeo X
+
+# İstasyon
+O1
+O3
+OC

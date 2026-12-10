@@ -1,0 +1,17 @@
+# Katalogda yalnız Çin adıyla geçen cihazların bizdeki adı.
+# "Çin adı = bizdeki ad": soldaki modele uyan her parça sağdakine de uyar sayılır.
+# Solda model adı yerine PN yazılırsa yalnız o parçaya model eklenir.
+# Değiştirdikten sonra sayfayı yenilemek yeterli.
+
+T7 Pro = S6 MaxV
+
+# Ön tampon (siyah), Çin sürümü (G10S Pro). Katalogda aynı kod adlı (Topaz SV) global tampon
+# 09.01.1219 bu dört modele yazılı. Takılarak denenmedi.
+09.01.1104 = S7 MaxV
+09.01.1104 = S7 MaxV+
+09.01.1104 = S7 MaxV Ultra
+09.01.1104 = S7 MaxV++
+
+# Qrevo Edge 3 Pro katalogdan (29 Haziran 2026) sonra çıktı. Şimdilik bulunabilen tek parçası
+# sol teker modülü: superrobot.com.pl bu PN'i Edge 3 Pro için de yazıyor. Katalog yenilenince bu satır silinebilir.
+09.01.6273 = Qrevo Edge 3 Pro

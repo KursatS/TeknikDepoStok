@@ -1,0 +1,55 @@
+# Türkiye'de çok satılan modeller; en çok satılan en üstte.
+# "Uyduğu modeller" satırında ve model aramasında bunlar başta gelir.
+# Satır ekleyip çıkarabilir, sırasını değiştirebilirsiniz; sonra sayfayı yenileyin.
+
+# Trendyol'daki değerlendirme sayısına göre (10 Aralık 2026'da bakıldı)
+S8
+Q7 Max
+S8 Pro
+Q8 Max Pro
+Qrevo L
+Q8
+S8 Pro+
+Q8 Max Pro+
+Qrevo S
+Qrevo L Pro
+Q5 Pro
+S9
+S8 Pro Ultra
+Qrevo C Pro
+Qrevo 2 Pro
+Saros 10
+F25 ACE
+Qrevo CurvX
+Q8 Max
+Q8 Max+
+Qrevo C
+Q8+
+Saros 10R
+Qrevo Curv 2 Pro
+Qrevo Curv
+Saros 20 Sonic
+Qrevo Edge 5V1
+F25 Ultra
+Qrevo MaxV
+Saros 20
+Q5 Pro+
+Qrevo Master
+S9+
+Qrevo
+Qrevo Edge 2 Pro
+Qrevo Edge 2
+
+# Yukarıdaki listede görünmeyen ama serviste karşılaşılan eski ve yakın modeller
+S7
+S7 MaxV
+S7 MaxV Ultra
+S7+
+Q7
+Q7+
+Q7 Max+
+S8+
+S8 MaxV Ultra
+S9 MaxV Ultra
+S6 MaxV
+Qrevo Edge 3 Pro

@@ -106,6 +106,8 @@ addCol('racks', 'rev', 'INTEGER NOT NULL DEFAULT 0');
 // Karışık bölme: göz (veya boydan boya bir sıra) numaralı çekmece yerine tek alan; not aramada bulunur
 addCol('cells', 'note', "TEXT NOT NULL DEFAULT ''");
 addCol('parts', 'name_en', "TEXT NOT NULL DEFAULT ''");
+// "Burada yok": parça kayıtlı yerinde bulunamadıysa işaretlendiği tarih (kayıt silinmez)
+addCol('place_parts', 'missing', "TEXT NOT NULL DEFAULT ''");
 addCol('parts', 'images', "TEXT NOT NULL DEFAULT '[]'");
 addCol('parts', 'info', "TEXT NOT NULL DEFAULT '{}'");
 addCol('parts', 'machine_codes', "TEXT NOT NULL DEFAULT ''");
@@ -394,8 +396,17 @@ const route = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' 
 
 route('GET', '/api/version', () => ({ v: version }));
 
+// tools/ altındaki model listeleri; her istekte okunur, dosyayı değiştirince sayfayı yenilemek yeter
+function listFile(name) {
+  try { return fs.readFileSync(path.join(__dirname, 'tools', name), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')); }
+  catch { return []; }
+}
+
 route('GET', '/api/state', () => ({
   v: version,
+  hiddenModels: listFile('gizli-modeller.txt'), // serviste görülmeyenler: listelenmez, parçalar silinmez
+  modelTwins: listFile('model-esleri.txt').map((l) => l.split('=').map((x) => x.trim())).filter((x) => x.length === 2 && x[0] && x[1]),
+  popularModels: listFile('populer-modeller.txt'), // Türkiye'de çok satılanlar, sırasıyla
   rooms: q(`SELECT * FROM rooms ORDER BY sort, id`).all(),
   racks: q(`SELECT * FROM racks ORDER BY room_id, sort, id`).all().map(rackOut),
   cells: q(`SELECT * FROM cells ORDER BY rack_id, zone, c, r`).all().map((c) => ({ ...c, layout: parseLayout(c.layout) })),
@@ -503,7 +514,16 @@ route('POST', '/api/places/:id/parts', ({ params, body }) => {
   if (!q(`SELECT 1 FROM parts WHERE id = ?`).get(body.part_id)) throw new HttpError(404, 'Parça yok');
   // göz, boydan boya karışık bir sıranın altında kaldıysa parça o sıraya yazılır (görünmez yerde kalmasın)
   const row = q(`SELECT rc.id FROM places p JOIN cells c ON c.id = p.cell_id JOIN cells rc ON rc.rack_id = c.rack_id AND rc.zone = 'row' AND rc.r = c.r WHERE p.id = ? AND c.zone = 'grid'`).get(params.id);
-  q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) VALUES (?, ?)`).run(row ? firstPlace(row.id) : params.id, body.part_id);
+  const at = row ? firstPlace(row.id) : params.id;
+  q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) VALUES (?, ?)`).run(at, body.part_id);
+  foundAt(at, body.part_id);
+  return { ok: true };
+});
+// parça bir yere konduysa oradaki eski "burada yok" işareti geçersizdir
+const foundAt = (placeId, partId) => q(`UPDATE place_parts SET missing = '' WHERE place_id = ? AND part_id = ?`).run(placeId, partId);
+route('PUT', '/api/places/:id/parts/:part/missing', ({ params, body }) => {
+  const r = q(`UPDATE place_parts SET missing = ? WHERE place_id = ? AND part_id = ?`).run(body.missing ? new Date().toISOString() : '', params.id, params.part);
+  if (!r.changes) throw new HttpError(404, 'Bu parça artık bu yerde kayıtlı değil');
   return { ok: true };
 });
 // Parça taşıma: seçilen parçaları (boşsa hepsini) bir yerden başka bir yere
@@ -514,7 +534,7 @@ route('POST', '/api/places/:id/move', ({ params, body }) => tx(() => {
   const here = ids(q(`SELECT part_id id FROM place_parts WHERE place_id = ?`).all(from));
   const want = Array.isArray(body.part_ids) && body.part_ids.length ? body.part_ids.map(Number).filter((x) => here.includes(x)) : here;
   const ins = q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) VALUES (?, ?)`), del = q(`DELETE FROM place_parts WHERE place_id = ? AND part_id = ?`);
-  for (const p of want) { ins.run(to, p); del.run(from, p); }
+  for (const p of want) { ins.run(to, p); del.run(from, p); foundAt(to, p); }
   return { moved: want.length };
 }));
 route('GET', '/api/search-stats', () => q(`SELECT part_id, n, last FROM search_log ORDER BY n DESC, last DESC`).all());

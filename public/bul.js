@@ -5,6 +5,8 @@
 // ---------- modele göre ----------
 // "Q-Revo S", "q revo s", "QRevo S" hepsi aynı anahtar: qrevos
 const modelKey = (label) => norm(String(label).replace(/\+/g, 'plus'));
+// Türkiye'de çok satılanlar listesindeki sırası; listede olmayan en sona
+const popRank = (key) => idx.popular.get(key) ?? Infinity;
 
 // Aramanın içinde bir model adı geçiyor mu? "qrevo s ana fırça" -> { key: 'qrevos', rest: ['ana','fırça'] }
 function parseModelQuery(qs) {
@@ -46,7 +48,7 @@ function modelSuggestions(qs) {
   if (pm) keys.push(pm.key);
   if (full.length >= 3 && /[a-z]/.test(full)) {
     const more = [...idx.modelName.keys()].filter((k) => k !== pm?.key && k.startsWith(full) && shelfForModel(k).length);
-    keys.push(...more.sort((a, b) => shelfForModel(b).length - shelfForModel(a).length).slice(0, 4));
+    keys.push(...more.sort((a, b) => (popRank(a) - popRank(b)) || shelfForModel(b).length - shelfForModel(a).length).slice(0, 4));
   }
   const text = pm && pm.rest.length ? pm.rest.join(' ') : '';
   return keys.map((key, i) => {
@@ -87,6 +89,79 @@ function modelView(f, { onOpen, onChange }) {
   return h('div', { class: 'modelview' }, filter, chips, grid);
 }
 
+// ---------- parça hangi modellere uyuyor ----------
+const FITS_SHOWN = 8;
+function fitsLine(p) {
+  const abc = (a, b) => idx.modelName.get(a).localeCompare(idx.modelName.get(b), 'en', { numeric: true, sensitivity: 'base' });
+  const keys = [...p._mk].sort((a, b) => (popRank(a) - popRank(b)) || abc(a, b));
+  if (!keys.length) return null;
+  const names = keys.map((k) => idx.modelName.get(k));
+  // Çok satılan varsa açıkta yalnız onlar durur; adı bilinmeyen sürümler "+N model daha"nın arkasında
+  const popular = keys.filter((k) => idx.popular.has(k)).length;
+  const shown = Math.min(popular || FITS_SHOWN, FITS_SHOWN);
+  const chip = (n) => h('span', { class: 'fit' }, n);
+  const box = h('div', { class: 'fits' }, h('span', { class: 'fits-t' }, 'Uyduğu modeller'), names.slice(0, shown).map(chip));
+  if (names.length > shown) {
+    const more = h('button', { type: 'button', class: 'fit more', onclick: () => more.replaceWith(...names.slice(shown).map(chip)) }, `+${names.length - shown} model daha`);
+    box.append(more);
+  }
+  return box;
+}
+
+// ---------- "burada yok" ----------
+const missingSince = (placeId, partId) => idx.missing.get(`${placeId}:${partId}`) || '';
+const missingEntries = () => S.placeParts.filter((x) => x.missing && idx.part.has(x.part_id)).sort((a, b) => b.missing.localeCompare(a.missing));
+const dayText = (iso) => new Date(iso).toLocaleDateString('tr', { day: 'numeric', month: 'long' });
+
+async function setMissing(placeId, partId, missing) {
+  await api('PUT', `/api/places/${placeId}/parts/${partId}/missing`, { missing });
+  await load();
+  toast(missing ? 'İşaretlendi: burada yok' : 'İşaret kaldırıldı');
+}
+
+// Parça başka yerde bulundu: yeni yeri seçtir, kaydı oraya taşı
+function foundElsewhere(part, from, after) {
+  const was = found;
+  const onPick = async (to) => {
+    if (to === from) return setMissing(from, part.id, false);
+    await api('POST', `/api/places/${from}/move`, { to, part_ids: [part.id] });
+    await load();
+    toast(`${part.pn} artık ${locCode(to)}`);
+    if (after) after(); else if (!mobile && was) showFound(was);
+  };
+  const title = `${part.pn} nerede çıktı?`;
+  if (mobile) mPickPlace(title, onPick);
+  else choosePlace({ title, sub: 'Kayıtlı yeri: ' + locCode(from), exclude: [from], pickLabel: `${part.pn}: bulduğunuz yere tıklayın`, onPick });
+}
+
+// Yer kartının altındaki düğmeler
+function checkRow(part, placeId) {
+  const since = missingSince(placeId, part.id);
+  const elsewhere = btn('Başka yerde buldum', () => foundElsewhere(part, placeId), 'small', 'move');
+  if (!since) return h('div', { class: 'check-row' }, btn('Burada yok', () => setMissing(placeId, part.id, true), 'small', 'x'), elsewhere);
+  return h('div', { class: 'gone' }, h('div', {}, h('b', {}, 'Burada yok'), ` diye işaretlendi (${dayText(since)})`),
+    h('div', { class: 'check-row' }, elsewhere, btn('Buradaymış', () => setMissing(placeId, part.id, false), 'small')));
+}
+
+// İşaretlenenlerin toplu listesi (boş bir vakitte düzeltmek için)
+function showMissing() {
+  const list = missingEntries();
+  openSheet(h('div', {}, sheetHead('Yerinde bulunamayanlar', list.length ? `${list.length} kayıt` : null),
+    list.length ? h('ul', { class: 'plist' }, list.map((x) => {
+      const part = idx.part.get(x.part_id);
+      return h('li', { class: 'gone-li' }, thumb(part, 44),
+        h('div', { class: 'grow' }, h('b', {}, part.pn), h('div', { class: 'sub' }, shortName(part)), h('div', { class: 'sub' }, `${locCode(x.place_id)} · ${dayText(x.missing)}`),
+          h('div', { class: 'check-row' },
+            btn('Başka yerde buldum', () => foundElsewhere(part, x.place_id, showMissing), 'small', 'move'),
+            btn('Buradaymış', () => setMissing(x.place_id, part.id, false), 'small'),
+            btn('Kaydı sil', async () => {
+              if (!confirm(`${part.pn} için ${locCode(x.place_id)} kaydı silinsin mi?`)) return;
+              await api('DELETE', `/api/places/${x.place_id}/parts/${part.id}`);
+              await load();
+            }, 'small danger'))));
+    })) : h('div', { class: 'empty' }, '“Burada yok” denilen parça kalmadı.')), showMissing);
+}
+
 // ---------- rafta olmayan PN ----------
 function copyText(text) {
   const done = () => toast(`${text} kopyalandı`);
@@ -106,7 +181,7 @@ function oursBlock(p, w, { actions, canEdit }) {
         h('div', { class: 'ours-h' }, thumb(part, 64),
           h('div', { class: 'grow' }, h('div', { class: 'ours-pn' }, part.pn), h('div', { class: 'ours-name' }, part.name)),
           btn('Kopyala', () => copyText(part.pn), 'small', 'copy')),
-        locCard(places[0], null, actions?.(places[0])),
+        places.slice(0, 3).map((pl, i) => locCard(pl, i ? 'Başka bir yerde daha:' : null, [actions?.(pl), checkRow(part, pl)])),
         link && canEdit ? h('button', { type: 'button', class: 'linkbtn', onclick: async () => { await api('DELETE', '/api/aliases/' + link.id); await load(); toast('Eşleştirme kaldırıldı'); } }, 'Yanlış eşleştirmişim, kaldır') : null);
     })];
 }

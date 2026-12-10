@@ -138,6 +138,8 @@ function translate(nameEn) {
   });
   let name = upperFirst(body);
   if (extra.length) name = /\)$/.test(name) ? `${name.slice(0, -1)}, ${extra.join(', ')})` : `${name} (${extra.join(', ')})`;
+  // motoru olmadan satılan parçaya "motor" denmez
+  if (name.includes('motor hariç')) name = name.replace(/motoru/g, 'dişli kutusu');
   return [name, p.code, p.region].filter(Boolean).join(' · ');
 }
 
