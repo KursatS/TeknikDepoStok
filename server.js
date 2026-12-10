@@ -103,6 +103,8 @@ const addCol = (table, col, def) => {
 addCol('parts', 'category', "TEXT NOT NULL DEFAULT ''");
 // Göz numaralaması: 0 = önden bakınca soldan, 1 = sağdan başlar (örn. B1 rafın en sağ üstünde)
 addCol('racks', 'rev', 'INTEGER NOT NULL DEFAULT 0');
+// Karışık bölme: göz (veya boydan boya bir sıra) numaralı çekmece yerine tek alan; not aramada bulunur
+addCol('cells', 'note', "TEXT NOT NULL DEFAULT ''");
 addCol('parts', 'name_en', "TEXT NOT NULL DEFAULT ''");
 addCol('parts', 'images', "TEXT NOT NULL DEFAULT '[]'");
 addCol('parts', 'info', "TEXT NOT NULL DEFAULT '{}'");
@@ -153,7 +155,9 @@ class HttpError extends Error {
   constructor(code, msg) { super(msg); this.code = code; }
 }
 
-const CELL_KINDS = { open: 'Açık raf', box: 'Kutu', drawer: 'Çekmece' };
+const CELL_KINDS = { open: 'Açık raf', box: 'Kutu', drawer: 'Çekmece', mixed: 'Karışık' };
+const isSingle = (kind) => kind === 'open' || kind === 'mixed'; // tek yer sayılan göz türleri
+const rowName = (r, n) => (n === 1 ? 'tek sıra' : r === 0 ? 'üst sıra' : r === n - 1 ? 'alt sıra' : n === 3 ? 'orta sıra' : `${r + 1}. sıra`);
 const DEF_COL = 50, DEF_ROW = 35; // cm
 const parseLayout = (v) => {
   let a = v;
@@ -173,12 +177,12 @@ const parseNums = (v, n, def, lo, hi) => {
 const rackOut = (r) => ({ ...r, col_w: parseNums(r.col_w, r.ncols, DEF_COL, 10, 400), row_h: parseNums(r.row_h, r.nrows, DEF_ROW, 10, 250) });
 const cellLayout = (kind, layout) => {
   const a = parseLayout(layout);
-  if (kind === 'open') return [];
+  if (isSingle(kind)) return [];
   if (a.length) return a;
   return kind === 'box' ? [1] : [4, 4, 4];
 };
 const cellPositions = (cell) => {
-  if (cell.kind === 'open') return [[0, 0]];
+  if (isSingle(cell.kind)) return [[0, 0]];
   const out = [];
   parseLayout(cell.layout).forEach((n, r) => { for (let c = 0; c < n; c++) out.push([r, c]); });
   return out.length ? out : [[0, 0]];
@@ -188,6 +192,7 @@ const cellPositions = (cell) => {
 function cellCode(cell, rack) {
   if (cell.zone === 'top') return `${rack.name} raf üstü`;
   if (cell.zone === 'floor') return `${rack.name} raf dibi`;
+  if (cell.zone === 'row') return `${rack.name} rafı ${rowName(cell.r, rack.nrows)}`;
   return cell.label || `${rack.name}-${(rack.rev ? rack.ncols - 1 - cell.c : cell.c) * rack.nrows + cell.r + 1}`;
 }
 function placeCode(placeId) {
@@ -199,7 +204,7 @@ function placeCode(placeId) {
   const room = q(`SELECT * FROM rooms WHERE id = ?`).get(rack.room_id);
   const main = q(`SELECT id FROM rooms ORDER BY sort, id LIMIT 1`).get();
   const base = (room && main && room.id !== main.id ? room.name + ' › ' : '') + cellCode(cell, rack);
-  if (cell.kind === 'open') return base;
+  if (isSingle(cell.kind)) return base;
   if (cell.kind === 'drawer') return `${base} · Çekmece ${rowLetter(p.r)}${p.c + 1}`;
   const pos = cellPositions(cell);
   return pos.length === 1 ? `${base} · Kutu` : `${base} · Kutu ${pos.findIndex(([r, c]) => r === p.r && c === p.c) + 1}`;
@@ -233,10 +238,19 @@ function insertCell(rackId, zone, r, c, kind = 'open', layout = []) {
   return id;
 }
 // Rafın boyutuna göre hücreleri ekle/çıkar (içinde parça olan hücre silinmez)
+// Verilen yerlerdeki bütün parçaları tek bir yere toplar (karışık bölme yaparken bilgi kaybolmasın)
+function gatherParts(fromPlaceIds, toPlaceId) {
+  for (const id of fromPlaceIds) {
+    if (id === toPlaceId) continue;
+    q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) SELECT ?, part_id FROM place_parts WHERE place_id = ?`).run(toPlaceId, id);
+    q(`DELETE FROM place_parts WHERE place_id = ?`).run(id);
+  }
+}
+const firstPlace = (cellId) => q(`SELECT id FROM places WHERE cell_id = ? ORDER BY r, c LIMIT 1`).get(cellId)?.id;
 function ensureRackCells(rackId) {
   const rk = q(`SELECT * FROM racks WHERE id = ?`).get(rackId);
   const cells = q(`SELECT * FROM cells WHERE rack_id = ?`).all(rackId);
-  const out = cells.filter((c) => c.zone === 'grid' && (c.r >= rk.nrows || c.c >= rk.ncols));
+  const out = cells.filter((c) => (c.zone === 'grid' && (c.r >= rk.nrows || c.c >= rk.ncols)) || (c.zone === 'row' && c.r >= rk.nrows));
   guardEmpty(out.flatMap((c) => cellPlaceIds(c.id)), 'Rafı küçültme');
   for (const c of out) q(`DELETE FROM cells WHERE id = ?`).run(c.id);
   const have = new Set(cells.filter((c) => c.zone === 'grid').map((c) => c.r + ',' + c.c));
@@ -404,7 +418,10 @@ route('POST', '/api/racks/:id/copy', ({ params, body }) => tx(() => {
   const r = rackOut(src), name = nextRackName(roomId);
   const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot, rev: src.rev }, r.col_w, r.row_h, roomId);
   const upd = q(`UPDATE cells SET kind = ?, layout = ? WHERE rack_id = ? AND zone = ? AND r = ? AND c = ?`);
-  for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(src.id)) upd.run(c.kind, c.layout, id, c.zone, c.r, c.c);
+  for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(src.id)) {
+    if (c.zone === 'row') insertCell(id, 'row', c.r, 0, 'mixed');
+    else upd.run(c.kind, c.layout, id, c.zone, c.r, c.c);
+  }
   for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(id)) syncCellPlaces(c);
   return { id, name };
 }));
@@ -420,10 +437,35 @@ route('POST', '/api/racks/:id/move', ({ params, body }) => {
 route('PUT', '/api/cells/:id', ({ params, body }) => tx(() => {
   const c = q(`SELECT * FROM cells WHERE id = ?`).get(params.id);
   if (!c) throw new HttpError(404, 'Hücre yok');
-  const kind = CELL_KINDS[body.kind] ? body.kind : c.kind;
+  const kind = c.zone === 'row' ? 'mixed' : CELL_KINDS[body.kind] ? body.kind : c.kind;
   const layout = cellLayout(kind, body.layout != null ? body.layout : (kind === c.kind ? c.layout : []));
-  q(`UPDATE cells SET kind = ?, layout = ?, label = ? WHERE id = ?`).run(kind, JSON.stringify(layout), body.label != null ? str(body.label) : c.label, c.id);
+  const note = kind !== 'mixed' ? '' : body.note != null ? str(body.note).slice(0, 80) : c.note;
+  // karışık bölmeye çevrilirken çekmecelerdeki parçalar tek alana toplanır
+  if (kind === 'mixed' && c.kind !== 'mixed') gatherParts(cellPlaceIds(c.id), firstPlace(c.id));
+  q(`UPDATE cells SET kind = ?, layout = ?, label = ?, note = ? WHERE id = ?`).run(kind, JSON.stringify(layout), body.label != null ? str(body.label) : c.label, note, c.id);
   syncCellPlaces(q(`SELECT * FROM cells WHERE id = ?`).get(c.id));
+  return { ok: true };
+}));
+// Bir sırayı boydan boya tek karışık bölme yap; o sıradaki gözlerin parçaları buraya toplanır, göz numaraları değişmez
+route('POST', '/api/racks/:id/rows/:r/mixed', ({ params, body }) => tx(() => {
+  const rk = q(`SELECT * FROM racks WHERE id = ?`).get(params.id);
+  const r = Number(params.r);
+  if (!rk || !Number.isInteger(r) || r < 0 || r >= rk.nrows) throw new HttpError(404, 'Sıra yok');
+  const cellId = q(`SELECT id FROM cells WHERE rack_id = ? AND zone = 'row' AND r = ?`).get(rk.id, r)?.id ?? insertCell(rk.id, 'row', r, 0, 'mixed');
+  q(`UPDATE cells SET note = ? WHERE id = ?`).run(str(body.note).slice(0, 80), cellId);
+  const from = q(`SELECT p.id FROM places p JOIN cells c ON c.id = p.cell_id WHERE c.rack_id = ? AND c.zone = 'grid' AND c.r = ?`).all(rk.id, r).map((x) => x.id);
+  gatherParts(from, firstPlace(cellId));
+  return { id: cellId, place: firstPlace(cellId) };
+}));
+// Sırayı tekrar gözlere ayır: parçalar sıranın en küçük numaralı gözüne taşınır
+route('DELETE', '/api/cells/:id/row', ({ params }) => tx(() => {
+  const c = q(`SELECT * FROM cells WHERE id = ? AND zone = 'row'`).get(params.id);
+  if (!c) throw new HttpError(404, 'Sıra yok');
+  const rk = q(`SELECT * FROM racks WHERE id = ?`).get(c.rack_id);
+  const first = q(`SELECT id FROM cells WHERE rack_id = ? AND zone = 'grid' AND r = ? AND c = ?`).get(rk.id, c.r, rk.rev ? rk.ncols - 1 : 0);
+  gatherParts(cellPlaceIds(c.id), firstPlace(first.id));
+  q(`DELETE FROM places WHERE cell_id = ?`).run(c.id);
+  q(`DELETE FROM cells WHERE id = ?`).run(c.id);
   return { ok: true };
 }));
 
@@ -431,7 +473,9 @@ route('PUT', '/api/cells/:id', ({ params, body }) => tx(() => {
 route('POST', '/api/places/:id/parts', ({ params, body }) => {
   if (!q(`SELECT 1 FROM places WHERE id = ?`).get(params.id)) throw new HttpError(404, 'Yer yok');
   if (!q(`SELECT 1 FROM parts WHERE id = ?`).get(body.part_id)) throw new HttpError(404, 'Parça yok');
-  q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) VALUES (?, ?)`).run(params.id, body.part_id);
+  // göz, boydan boya karışık bir sıranın altında kaldıysa parça o sıraya yazılır (görünmez yerde kalmasın)
+  const row = q(`SELECT rc.id FROM places p JOIN cells c ON c.id = p.cell_id JOIN cells rc ON rc.rack_id = c.rack_id AND rc.zone = 'row' AND rc.r = c.r WHERE p.id = ? AND c.zone = 'grid'`).get(params.id);
+  q(`INSERT OR IGNORE INTO place_parts (place_id, part_id) VALUES (?, ?)`).run(row ? firstPlace(row.id) : params.id, body.part_id);
   return { ok: true };
 });
 // Parça taşıma: seçilen parçaları (boşsa hepsini) bir yerden başka bir yere

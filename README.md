@@ -9,11 +9,20 @@ Robot süpürge teknik servisi için **depo yer gösterici**. Stok tutmaz; hangi
 
 Kapatmak için açılan siyah pencereyi kapatın. Siyah pencerede diğer bilgisayarların kullanacağı adres de yazar.
 
+## Ekran
+
+- **Arama:** üstteki kutuya PN, parça adı, model veya alternatif PN yazın; listeden seçin (ok tuşları + Enter). Sağda **cevap kartı** açılır: büyük yer kodu (örn. `D-2 · Çekmece A3`), rafın küçük çizimi, **3B'de göster** düğmesi. Kutunun sağındaki kamera simgesi kamerayla tanımayı açar.
+- **Raflar:** bir seferde bir raf görünür; üstteki harflerden (A, B, C…) geçilir.
+- **Oda:** deponun 3B görünümü veya kuş bakışı planı.
+- **⋯ menüsü:** parça listesi, depoları yönet, yedek indir, açık/koyu tema, telefon görünümü.
+- **Düzenleme:** düğme düzenlenecek şeyin üstündedir. Bir rafın **Düzenle** düğmesi yalnız o rafı, Oda ekranındaki **Düzenle** yalnız oda yerleşimini açar; işiniz bitince **Bitti**.
+
 ## Depo düzeni
 
-- **Depolar (odalar):** "Teknik Servis Deposu", "Yan depo", "Arka depo"… Sağ üstten **Düzenle**'yi açıp raflar görünümünün üstündeki **Depo ekle** ile yeni depo oluşturulur. **Depolar** düğmesinden ad değiştirilir, sıralanır veya silinir. Listede en üstteki depo **ana depodur**: bir parça hem ana depoda hem başka depoda varsa aramada önce ana depodaki yeri, altında "Diğer depoda: …" olarak öbürleri gösterilir.
+- **Depolar (odalar):** "Teknik Servis Deposu", "Yan depo", "Arka depo"… **⋯ → Depoları yönet** ile depo eklenir, adı değiştirilir, sıralanır veya silinir. Listede en üstteki depo **ana depodur**: bir parça hem ana depoda hem başka depoda varsa aramada önce ana depodaki yeri gösterilir.
 - **Raf:** her depoda her raf bloğu bir harf alır (A, B, C…). Gözler sütun sütun numaralanır: 1. sütun yukarıdan aşağı A-1, A-2, A-3, sonra A-4… Raf, sağ alt köşedeki tutamaçtan sürüklenerek büyütülür veya küçültülür. Sütun ve kat çizgileri sürüklenerek ölçü ayarlanır.
-- **Göz içeriği:** açık raf (parçalar doğrudan), kutu(lar) veya çekmeceli kasa (her sırada farklı çekmece sayısı olabilir, örn. `6, 6, 4, 2`).
+- **Göz içeriği:** açık raf (parçalar doğrudan), kutu(lar), çekmeceli kasa (her sırada farklı çekmece sayısı olabilir, örn. `6, 6, 4, 2`) veya karışık.
+- **Karışık bölme:** parçaların tek tek dizilmediği yerler (örn. çıkma parçalar). Rafta **Düzenle** → göze tıklayın → **Karışık** → not yazın ("Saros çıkma parçaları"). **Bütün sıra boydan boya tek bölme olsun** işaretlenirse o sıra tek alan olur ("C rafı alt sıra"); diğer gözlerin numaraları değişmez, oradaki parça kayıtları kaybolmaz. Arama kutusuna notu yazınca yeri bulunur; parçaları tek tek girmek gerekmez. Geri almak için sıraya tıklayıp **Sırayı gözlere ayır**.
 - **Raf üstü** ("A raf üstü") ve **raf dibi** ("A raf dibi") ayrı konumlardır.
 - Konum örneği: `A-4 · Çekmece B3`, başka depoda `Yan depo › B-2 · Kutu 1`
 
@@ -23,11 +32,11 @@ Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar 
 
 **Son aramalar:** boş arama kutusuna tıklayınca bu bilgisayarda son açılan 10 parça listelenir.
 
-**Aranan ama yeri girilmemiş parçalar:** Parçalar sayfasındaki listeden seçilir. Aramada açılmış ama depoda (ve alternatiflerinde) yeri olmayan parçaları, en çok arananlar üstte olacak şekilde gösterir; **Yer ver** ile hemen yer atanır. Sayaç tüm bilgisayarlarda ortaktır.
+**Parça listesi** (⋯ menüsünde) depoda yeri olan parçalarla açılır; üstteki seçimden bütün katalog veya **aranan ama yeri girilmemiş** parçalar gösterilir. Bu sonuncusu en çok arananlar üstte olacak şekilde sıralanır; **Yer ver** ile hemen yer atanır. Sayaç tüm bilgisayarlarda ortaktır.
 
-Arama kutusuna PN, ad, model veya teknisyenin getirdiği alternatif PN yazınca parçanın yeri turuncu yanar. Adı "Global" veya "Turkey" ile biten parçalar sonuçlarda önce gelir.
+Adı "Global" veya "Turkey" ile biten parçalar sonuçlarda önce gelir.
 
-**Oda** görünümünde depo 3B (izometrik) veya plan olarak görülür. Planda (Düzenle açıkken) raflar, duvar, kapı, pencere, masa ve yazı yerleştirilir. Seçilen nesne kenar/köşe tutamaçlarından boyutlandırılır, üstteki yuvarlak düğmeden istenen açıya döndürülür (Shift ile serbest açı).
+**Oda** görünümünde depo 3B (izometrik) veya plan olarak görülür. Planda (**Düzenle**'ye basınca) raflar, duvar, kapı, pencere, masa ve yazı yerleştirilir. Seçilen nesne kenar/köşe tutamaçlarından boyutlandırılır, üstteki yuvarlak düğmeden istenen açıya döndürülür (Shift ile serbest açı).
 
 Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 - **Ctrl+C / Ctrl+V:** kopyala, yapıştır. Raf kopyası aynı ölçü, açı ve çekmece/kutu düzeniyle, depodaki ilk boş harfle oluşur (A ve B varsa C; C silinirse sonraki kopya yine C olur). Parçalar kopyalanmaz. Başka depoya geçip yapıştırmak da olur.
@@ -41,25 +50,22 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 - Parça aranınca o parçanın olmadığı raflar saydamlaşır. Sonuca tıklayınca kamera çekmecenin olduğu rafın önüne gider ve çekmeceye bakar.
 - Düzenle açıkken raf veya nesne 3B'de tutulup sürüklenerek taşınır (10 cm adım). **R** seçiliyi 90° döndürür, **Esc** seçimi bırakır. Boş yeri sürüklemek kamerayı döndürür.
 
-**Göz numaralama yönü:** göz numaraları sütun sütun gider (1, 2, 3 üst üste, 4 yandaki sütunun üstü). Varsayılan olarak rafa önden bakınca sol üstten başlar; arka arkaya duran raflarda karşı rafın numarası pencere tarafından başlasın diye raf ayarlarından (Düzenle → rafın dişli düğmesi) **Numaralama sağdan başlasın** işaretlenir.
+**Göz numaralama yönü:** göz numaraları sütun sütun gider (1, 2, 3 üst üste, 4 yandaki sütunun üstü). Varsayılan olarak rafa önden bakınca sol üstten başlar; arka arkaya duran raflarda karşı rafın numarası pencere tarafından başlasın diye raf ayarlarından (rafta Düzenle → Ayarlar) **Numaralama sağdan başlasın** işaretlenir.
 
 **Sayım dosyasını aktarma:** `python tools/sayim-aktar.py` (deneme, hiçbir şey değiştirmez) ve `--apply` (uygular). Sunucu çalışırken DEPO_SAYIM.xlsx'teki raf konumlarına göre parçaları gözlere koyar; katalogda olmayanları ekler, uygun olmayan satırları `DEPO_SAYIM_RAPOR.txt` dosyasına yazar. Seçenekler dosyanın başındaki açıklamada.
 
-**Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca şunlar görünür:
-- yer tarifi, örneğin "A rafı · Soldan 2. sütun, yukarıdan 1. kat · Yukarıdan 2. sıra, soldan 1. çekmece"
-- rafın önden küçük şeması ve gözün içindeki çekmece/kutu dizilimi (bulunan yer turuncu)
-- odanın 3B görünümü, doğrudan o çekmeceye bakarak
+**Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca büyük yer kodu, rafın önden çizimi ve gözün içindeki çekmece dizilimi görünür (bulunan yer turuncu); **3B'de göster** odayı o çekmeceye bakarak açar. Telefonun geri tuşu listeye döner.
 
-Telefonun geri tuşu listeye döner. **Tam görünüm** düğmesi normal ekrana geçer; bilgisayarda üst çubuktaki telefon simgesi sade görünümü açar. Tercih o cihazda hatırlanır. Adrese `?sade` veya `?tam` eklemek de olur.
+**Telefonda gizli düzenleme:** ana ekranda sol üstteki **TD** logosuna 2 saniye basılı tutun. Parça sayfasında **Yerini değiştir**, **Buradan çıkar** ve **Başka yere de ekle** düğmeleri, üstte de **Tam görünüm** çıkar. Yer seçmek üç dokunuştur: raf → göz → çekmece. Aynı şekilde tekrar basılı tutunca gizlenir.
 
-Sağ üstteki ay/güneş düğmesi koyu ve açık tema arasında geçiş yapar.
+Bilgisayarda **⋯ → Telefon görünümü** sade ekranı açar. Adrese `?sade` veya `?tam` eklemek de olur.
 
 ## Yeni model: parça bilgisi ve resimleri ekleme (katalog paketi)
 
 Yeni bir model çıktığında parça bilgilerini ve resimlerini programa kendiniz ekleyebilirsiniz:
 
 1. Paketi hazırlayın: mevcut `export/` klasörüyle aynı biçimde bir klasör. İçinde `roborock_data.json` (parçalar, uyumlu cihazlar, alternatifler) ve `images/` klasörü olmalı. Biçim `export/SCHEMA.md` dosyasında anlatılır.
-2. **Parçalar → Katalog paketleri → Klasör seç ve yükle** ile o klasörü seçin. Dosyalar sunucuda `katalog/<paket adı>/` altına kopyalanır. (İsterseniz klasörü elle `katalog/` altına da koyabilirsiniz.)
+2. **⋯ → Parça listesi → Katalog paketleri → Klasör seç ve yükle** ile o klasörü seçin. Dosyalar sunucuda `katalog/<paket adı>/` altına kopyalanır. (İsterseniz klasörü elle `katalog/` altına da koyabilirsiniz.)
 3. **Kataloğa aktar** deyin. `export/` ve tüm `katalog/` paketleri birleştirilir: yeni parçalar eklenir, var olanların resim, kategori, alternatif ve uyumlu cihaz bilgisi güncellenir. Depodaki yerler ve adlar korunur.
 4. Kamerayla tanıma kullanılıyorsa `kamera-hazirla.bat` dosyasını yeniden çalıştırın; yalnız yeni resimler taranır.
 
@@ -84,4 +90,4 @@ Kurulum (sunucu bilgisayarında, bir kez):
 
 ## Veri
 
-Tüm veriler `depo.db` dosyasında tutulur (repoya girmez). Yedek için uygulamadaki **Yedek al** düğmesini veya bu dosyayı kopyalamayı kullanın.
+Tüm veriler `depo.db` dosyasında tutulur (repoya girmez). Yedek için **⋯ → Yedek indir** seçeneğini veya bu dosyayı kopyalamayı kullanın.

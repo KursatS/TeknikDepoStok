@@ -57,27 +57,39 @@ const ICONS = {
   paste: '<path d="M9 4h6v3H9z"/><path d="M15 5h3v15H6V5h3"/>',
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
   pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
 };
 const icon = (n, cls = '') => h('span', { class: 'ic ' + cls, 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>` });
 const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { class: 'btn ' + cls, onclick, title: title || null, type: 'button' }, ic ? icon(ic) : null, label);
 
 // ---------- durum ----------
 let S = { rooms: [], racks: [], cells: [], places: [], placeParts: [], parts: [], aliases: [], groups: [], roomItems: [], pnFormat: [2, 2, 4], v: 0 };
-let view = store.get('view', 'depo'), editMode = false, query = '';
+let view = store.get('view', 'depo'), query = '';
+let editRackId = null, editPlan = false; // düzenleme yalnızca düğmesine basılan rafta / planda açılır
+let found = null; // aramada seçilen: { part: id } veya karışık bölme için { place: id }
 let roomId = store.get('room', null); // ekranda gösterilen depo (oda)
 let idx = {};
 let reopen = null; // açık paneli veri yenilenince yeniden çizen fonksiyon
-const KIND_NAMES = { open: 'Açık raf', box: 'Kutu', drawer: 'Çekmece' };
+const KIND_NAMES = { open: 'Açık raf', box: 'Kutu', drawer: 'Çekmece', mixed: 'Karışık' };
+const isSingle = (kind) => kind === 'open' || kind === 'mixed';
+// boydan boya karışık sıranın altında kalan gözler ekranda gösterilmez
+const covered = (cell) => cell?.zone === 'grid' && idx.row.has(`${cell.rack_id}:${cell.r}`);
 
 async function load() {
   S = await api('GET', '/api/state');
   const byId = (a) => new Map(a.map((x) => [x.id, x]));
   idx = {
     room: byId(S.rooms || []), rack: byId(S.racks), cell: byId(S.cells), place: byId(S.places), part: byId(S.parts), item: byId(S.roomItems),
-    grid: new Map(), zone: new Map(), placesOf: new Map(), itemPlace: new Map(),
+    grid: new Map(), zone: new Map(), row: new Map(), placesOf: new Map(), itemPlace: new Map(),
     partsAt: new Map(), locsOf: new Map(), groupOf: new Map(), aliasesOf: new Map(),
   };
-  for (const c of S.cells) { if (c.zone === 'grid') idx.grid.set(`${c.rack_id}:${c.r}:${c.c}`, c); else idx.zone.set(`${c.rack_id}:${c.zone}`, c); }
+  for (const c of S.cells) {
+    if (c.zone === 'grid') idx.grid.set(`${c.rack_id}:${c.r}:${c.c}`, c);
+    else if (c.zone === 'row') idx.row.set(`${c.rack_id}:${c.r}`, c);
+    else idx.zone.set(`${c.rack_id}:${c.zone}`, c);
+  }
   for (const p of S.places) { if (p.item_id) idx.itemPlace.set(p.item_id, p); else push(idx.placesOf, p.cell_id, p); }
   for (const arr of idx.placesOf.values()) arr.sort((a, b) => a.r - b.r || a.c - b.c);
   for (const pp of S.placeParts) { push(idx.partsAt, pp.place_id, pp.part_id); push(idx.locsOf, pp.part_id, pp.place_id); }
@@ -100,6 +112,7 @@ async function load() {
   }
   idx.models = [...models].sort((a, b) => a[1].label.localeCompare(b[1].label, 'en', { numeric: true, sensitivity: 'base' }));
   render();
+  renderAnswer();
   if (reopen && isOpen()) reopen();
 }
 
@@ -131,15 +144,17 @@ const roomItems = () => S.roomItems.filter((i) => i.room_id === roomId);
 // rev: numara önden bakınca sağdan başlar (örn. B1 rafın en sağ üstü, pencere tarafı)
 const colNo = (rk, c) => (rk.rev ? rk.ncols - 1 - c : c);
 const cellNo = (cell, rk) => colNo(rk, cell.c) * rk.nrows + cell.r + 1;
+const rowName = (r, n) => (n === 1 ? 'tek sıra' : r === 0 ? 'üst sıra' : r === n - 1 ? 'alt sıra' : n === 3 ? 'orta sıra' : `${r + 1}. sıra`);
 function cellCode(cell) {
   const rk = idx.rack.get(cell.rack_id);
   if (cell.zone === 'top') return `${rk.name} raf üstü`;
   if (cell.zone === 'floor') return `${rk.name} raf dibi`;
+  if (cell.zone === 'row') return `${rk.name} rafı ${rowName(cell.r, rk.nrows)}`;
   return cell.label || `${rk.name}-${cellNo(cell, rk)}`;
 }
 function placeSub(pl) {
   const cell = idx.cell.get(pl.cell_id);
-  if (!cell || cell.kind === 'open') return '';
+  if (!cell || isSingle(cell.kind)) return '';
   if (cell.kind === 'drawer') return `Çekmece ${rowLetter(pl.r)}${pl.c + 1}`;
   const list = idx.placesOf.get(cell.id) || [];
   return list.length === 1 ? 'Kutu' : `Kutu ${list.indexOf(pl) + 1}`;
@@ -179,14 +194,25 @@ function matchParts(qs) {
   return S.parts.filter((p) => toks.every((t) => p._hay.includes(t)))
     .map((p) => [score(p), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
 }
-let hitCache = { q: null, set: new Set() };
+// Ekranda yanan yerler: yalnızca aramada seçilen parçanın (yoksa alternatifinin) yerleri
 function hitLocs() {
-  if (hitCache.q === query && hitCache.v === S.v) return hitCache.set;
-  const set = new Set();
-  if (query.trim()) for (const p of matchParts(query)) for (const id of groupOf(p.id)) for (const l of placesOfPart(id)) set.add(l);
-  hitCache = { q: query, v: S.v, set };
-  return set;
+  if (!found) return new Set();
+  if (found.place != null) return new Set(idx.place.has(found.place) ? [found.place] : []);
+  const w = whereIs(found.part);
+  return new Set(w.own.length ? w.own : w.alt.map((a) => a.place));
 }
+// Karışık bölmeler notlarıyla aranır: "saros" -> "C rafı alt sıra · Saros çıkmaları"
+function matchAreas(qs) {
+  const toks = String(qs || '').split(/\s+/).map(norm).filter(Boolean);
+  if (!toks.length) return [];
+  return S.cells.filter((c) => c.kind === 'mixed' && c.note && toks.every((t) => norm(c.note).includes(t)))
+    .map((c) => ({ cell: c, place: idx.placesOf.get(c.id)?.[0]?.id })).filter((a) => a.place != null);
+}
+const areaRow = (a) => h('div', { class: 'res', onmousedown: (e) => { e.preventDefault(); gotoArea(a.place); } },
+  h('div', { class: 'thumb area' }, icon('box')),
+  h('div', { class: 'res-main' },
+    h('div', { class: 'res-top' }, h('span', { class: 'pn' }, a.cell.note), h('span', { class: 'res-name' }, 'karışık bölme')),
+    h('div', { class: 'res-where' }, icon('pin'), locCode(a.place))));
 function resRow(p, q = '') {
   const aliasHit = q ? p._al.find((a) => a.includes(norm(q))) : null;
   return h('div', { class: 'res', onmousedown: (e) => { e.preventDefault(); gotoPart(p); } }, thumb(p, 40),
@@ -195,20 +221,31 @@ function resRow(p, q = '') {
       aliasHit ? h('div', { class: 'res-alias' }, 'Teknisyen PN eşleşmesi: ' + (idx.aliasesOf.get(p.id) || []).find((a) => norm(a.alias) === aliasHit)?.alias) : null,
       whereLines(whereIs(p.id))));
 }
+let resItems = [], resSel = 0; // klavyeyle seçim: açık listedeki satırlar ve seçili olan
+function markResult() {
+  const els = $('#results').querySelectorAll('.res:not(.empty)');
+  els.forEach((el, i) => el.classList.toggle('sel', i === resSel));
+  els[resSel]?.scrollIntoView({ block: 'nearest' });
+}
 function renderResults() {
   const box = $('#results');
-  if (!query.trim()) {
-    // boş kutuya tıklayınca: bu bilgisayardaki son aramalar
+  resSel = 0; resItems = [];
+  // kutu boşken (veya seçilmiş parçanın PN'i duruyorken): bu bilgisayardaki son aramalar
+  const chosen = found?.part != null && query === idx.part.get(found.part)?.pn;
+  if (!query.trim() || chosen) {
     const rec = store.get('recent', []).map((id) => idx.part.get(id)).filter(Boolean);
     if (!rec.length || document.activeElement !== $('#search')) { box.hidden = true; return; }
+    resItems = rec.map((p) => () => gotoPart(p));
     box.replaceChildren(h('div', { class: 'res-head' }, icon('clock'), 'Son aramalar', h('span', { class: 'grow' }),
       h('button', { type: 'button', class: 'linkbtn', onmousedown: (e) => { e.preventDefault(); store.set('recent', []); box.hidden = true; } }, 'Temizle')),
     ...rec.map((p) => resRow(p)));
-    box.hidden = false; return;
+  } else {
+    const areas = matchAreas(query).slice(0, 4), list = matchParts(query).slice(0, 12);
+    resItems = [...areas.map((a) => () => gotoArea(a.place)), ...list.map((p) => () => gotoPart(p))];
+    box.replaceChildren(...(resItems.length ? [...areas.map(areaRow), ...list.map((p) => resRow(p, query))] : [h('div', { class: 'res empty' }, 'Eşleşen parça yok')]));
   }
-  const list = matchParts(query).slice(0, 12);
-  box.replaceChildren(...(list.length ? list.map((p) => resRow(p, query)) : [h('div', { class: 'res empty' }, 'Eşleşen parça yok')]));
   box.hidden = false;
+  markResult();
 }
 // Aranan parçayı hatırla: son aramalar (bu bilgisayar) + depo geneli arama sayacı (yeri girilmemiş parçalar listesi için)
 function rememberSearch(p) {
@@ -235,49 +272,77 @@ function hitRooms() {
   for (const id of hitLocs()) { const r = roomOfPlace(id); m.set(r, (m.get(r) || 0) + 1); }
   return m;
 }
-// Eşleşme ana depoda varsa ana depoya, yoksa eşleşmenin olduğu ilk depoya geç
-function focusHitRoom() {
-  const hr = hitRooms();
-  if (!hr.size) return false;
-  const target = hr.has(mainRoom()) ? mainRoom() : S.rooms.find((r) => hr.has(r.id))?.id;
-  if (target == null || target === roomId) return false;
-  roomId = target; store.set('room', roomId); selRoom = null;
-  return true;
-}
 function gotoPart(p) {
   rememberSearch(p);
-  $('#search').value = p.pn; query = p.pn; $('#results').hidden = true;
-  closeModal();
-  const w = whereIs(p.id);
-  if (!w.own.length && !w.alt.length) toast(`${p.pn} için depoda yer girilmemiş`, true);
-  else if (!w.own.length) toast(`${p.pn} depoda yok; alternatif ${w.alt[0].part.pn} gösteriliyor`);
-  const moved = focusHitRoom();
-  if (view === 'parts') switchView('depo');
-  else { if (moved) render(); refreshSearch(true); }
+  $('#search').value = query = p.pn;
+  showFound({ part: p.id });
+}
+function gotoArea(placeId) {
+  $('#search').value = query = idx.cell.get(idx.place.get(placeId)?.cell_id)?.note || '';
+  showFound({ place: placeId });
+}
+// Seçilen şeyin cevap kartını aç, rafını ekrana getir
+function showFound(f) {
+  found = f;
+  $('#results').hidden = true; $('#search').blur(); closeModal(); closeMenu();
+  renderAnswer();
+  focusOn([...hitLocs()][0]);
+  if (view === 'parts') switchView('depo'); else render();
+  refreshSearch(true);
+}
+// Verilen yerin deposunu ve rafını ekrana getir
+function focusOn(placeId) {
+  if (placeId == null) return;
+  const rid = roomOfPlace(placeId);
+  if (rid != null && rid !== roomId) { roomId = rid; store.set('room', rid); selRoom = null; }
+  const cell = idx.cell.get(idx.place.get(placeId)?.cell_id);
+  if (cell) { rackSel = cell.rack_id; store.set('rack', rackSel); }
+}
+function clearSearch() {
+  found = null; query = ''; $('#search').value = ''; $('#results').hidden = true;
+  renderAnswer(); render(); refreshSearch(false);
 }
 function refreshSearch(scroll) {
-  document.body.classList.toggle('searching', !!query.trim());
-  if (scroll && focusHitRoom()) render();
+  document.body.classList.toggle('searching', hitLocs().size > 0);
   updateRoomBadges();
   if (view === 'room') roomHighlight(scroll);
   else if (view === 'depo') applyHighlight(scroll);
 }
 function applyHighlight(scroll) {
   const hits = hitLocs();
-  document.body.classList.toggle('searching', !!query.trim());
+  document.body.classList.toggle('searching', hits.size > 0);
   document.querySelectorAll('#view-depo .place').forEach((el) => el.classList.toggle('hit', hits.has(Number(el.dataset.place))));
   document.querySelectorAll('#view-depo .cell, #view-depo .zone').forEach((el) => el.classList.toggle('has-hit', !!el.querySelector('.place.hit')));
-  document.querySelectorAll('#view-depo .rack').forEach((el) => {
-    const n = el.querySelectorAll('.place.hit').length;
-    const b = el.querySelector('.hitcount');
-    if (b) { b.hidden = !n; b.textContent = `${n} eşleşme`; }
-    el.classList.toggle('has-hit', !!n);
-  });
-  if (scroll) document.querySelector('#view-depo .place.hit')?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  if (scroll) document.querySelector('#view-depo .place.hit')?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+}
+
+// ---------- cevap kartı: aranan parça nerede? ----------
+function renderAnswer() {
+  const box = $('#answer');
+  const p = found?.part != null ? idx.part.get(found.part) : null;
+  const area = found?.place != null ? idx.cell.get(idx.place.get(found.place)?.cell_id) : null;
+  const show = !mobile && (p || area);
+  document.body.classList.toggle('has-answer', !!show);
+  box.hidden = !show;
+  if (!show) return;
+  const w = p ? whereIs(p.id) : { own: [found.place], alt: [] };
+  const actions = (id) => h('div', { class: 'mloc-actions' },
+    btn('3B’de göster', () => show3d(id), '', 'cube'),
+    btn('Rafta göster', () => { focusOn(id); if (view !== 'depo') switchView('depo'); else render(); refreshSearch(true); }, '', 'pin'),
+    btn('İçindekiler', () => showPlace(id), 'ghost'));
+  const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null, actions(id)))
+    : w.alt.slice(0, 3).map((a) => locCard(a.place, `Bu parça depoda yok. Yerine geçen: ${a.part.pn}`, actions(a.place)));
+  box.replaceChildren(
+    h('div', { class: 'answer-h' }, p ? thumb(p, 56) : null,
+      h('div', { class: 'grow' }, h('div', { class: 'answer-name' }, p ? p.name : area.note), h('div', { class: 'answer-pn' }, p ? p.pn : 'Karışık bölme')),
+      btn('', clearSearch, 'icon ghost', 'x', 'Kapat (Esc)')),
+    ...(cards.length ? cards : [h('div', { class: 'empty' }, 'Bu parçanın depoda yeri girilmemiş.'), btn('Yer ver', () => addPartTo(p, () => gotoPart(p)), 'primary', 'plus')]),
+    p ? btn('Parça bilgisi', () => showPart(p.id), 'ghost small') : '');
 }
 
 // ---------- görünümler ----------
 function switchView(v) {
+  if (v !== view) { editRackId = null; editPlan = false; selRoom = null; }
   view = v; store.set('view', v);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== v;
@@ -288,15 +353,13 @@ function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room
 
 // Depo sekmeleri (Raflar ve Oda görünümlerinin üstünde)
 function roomBar() {
-  if (S.rooms.length < 2 && !editMode) return h('div', { hidden: true });
+  if (S.rooms.length < 2) return h('div', { hidden: true });
   const hr = hitRooms();
   return h('div', { class: 'roombar', role: 'tablist', 'aria-label': 'Depolar' },
     S.rooms.map((r, i) => h('button', { type: 'button', role: 'tab', class: 'room-tab' + (r.id === roomId ? ' on' : ''), 'data-room': r.id, onclick: () => setRoom(r.id) },
       r.name,
       i === 0 && S.rooms.length > 1 ? h('span', { class: 'main-tag', title: 'Ana depo: aramalarda önce buradaki yer gösterilir' }, 'ana') : null,
-      h('span', { class: 'rbadge', hidden: !hr.get(r.id), title: 'Bu depodaki eşleşme' }, String(hr.get(r.id) || '')))),
-    editMode ? btn('Depo ekle', addRoomDialog, 'ghost small', 'plus') : null,
-    editMode ? btn('Depolar', editRooms, 'ghost small', 'gear') : null);
+      h('span', { class: 'rbadge', hidden: !hr.get(r.id), title: 'Bu depodaki eşleşme' }, String(hr.get(r.id) || '')))));
 }
 function updateRoomBadges() {
   const hr = hitRooms();
@@ -306,7 +369,7 @@ function updateRoomBadges() {
   });
 }
 function setRoom(id) {
-  roomId = id; store.set('room', id); selRoom = null;
+  roomId = id; store.set('room', id); selRoom = null; editRackId = null;
   render();
   if (view === 'depo') applyHighlight(true);
 }
@@ -345,63 +408,90 @@ function editRooms() {
     h('div', { class: 'actions' }, btn('Depo ekle', addRoomDialog, 'primary', 'plus'))), editRooms);
 }
 
-// ---------- Raflar (önden görünüm) ----------
-let zoom = store.get('zoom2', 2.2); // piksel / cm
-const px = (cm) => Math.round(cm * zoom);
+// ---------- Raflar (önden görünüm): bir seferde bir raf, ekrana sığacak ölçekte ----------
+let rackSel = store.get('rack', null);
+let zoom = 2.2, vzoom = 2.2; // piksel / cm (yatay, dikey)
+const px = (cm) => Math.round(cm * zoom), py = (cm) => Math.round(cm * vzoom);
 let dragging = false;
+const currentRack = () => roomRacks().find((r) => r.id === rackSel) || roomRacks()[0] || null;
+function fitZoom(rk) {
+  const main = $('main'), cs = getComputedStyle(main);
+  const w = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 34 - (editRackId === rk.id ? 150 : 0); // 34: raf dikmeleri ve boşluk
+  zoom = Math.min(5, Math.max(1.2, w / sum(rk.col_w)));
+  vzoom = Math.min(Math.max(zoom, 2) * 1.8, Math.max(2, (window.innerHeight - 320) / sum(rk.row_h)));
+}
+function selectRack(id) { editRackId = null; rackSel = id; store.set('rack', id); renderDepo(); }
 function renderDepo() {
   const root = $('#view-depo');
-  const keep = [...root.querySelectorAll('.rack-scroll')].map((e) => e.scrollLeft);
-  const z = h('input', { type: 'range', min: 1.2, max: 5, step: 0.1, value: zoom, 'aria-label': 'Yakınlaştır', oninput: (e) => { zoom = +e.target.value; store.set('zoom2', zoom); renderDepo(); } });
-  const bar = h('div', { class: 'toolbar' },
-    editMode ? btn('Yeni raf', addRackDialog, 'primary', 'plus') : null,
-    h('label', { class: 'zoom' }, h('span', {}, 'Ölçek'), z),
-    h('span', { class: 'hint' }, editMode
-      ? 'Rafı sağ alt köşedeki tutamaçtan sürükleyerek büyütün veya küçültün. Sütun/kat çizgilerini sürükleyip ölçüyü ayarlayın. Bir göze tıklayınca içeriğini (açık raf, kutu, çekmece) seçersiniz.'
-      : 'Bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır.'));
-  const racks = roomRacks();
-  root.replaceChildren(roomBar(), bar, racks.length ? h('div', { class: 'racks' }, racks.map(renderRack))
-    : h('div', { class: 'empty' }, h('b', {}, `${idx.room.get(roomId)?.name || 'Bu depo'}: henüz raf yok.`), ' Sağ üstten "Düzenle"yi açıp "Yeni raf" ile başlayın.'));
-  root.querySelectorAll('.rack-scroll').forEach((e, i) => (e.scrollLeft = keep[i] || 0));
+  const racks = roomRacks(), rk = currentRack();
+  if (!rk) {
+    root.replaceChildren(roomBar(), h('div', { class: 'empty' }, h('p', {}, h('b', {}, `${idx.room.get(roomId)?.name || 'Bu depo'}: henüz raf yok.`)), btn('Yeni raf', addRackDialog, 'primary', 'plus')));
+    return;
+  }
+  const hitRacks = new Set([...hitLocs()].map((id) => idx.cell.get(idx.place.get(id)?.cell_id)?.rack_id));
+  const tabs = h('nav', { class: 'racktabs', 'aria-label': 'Raflar' }, racks.map((r) => h('button', {
+    type: 'button', class: 'rtab' + (r.id === rk.id ? ' on' : '') + (hitRacks.has(r.id) ? ' hit' : ''),
+    'aria-current': r.id === rk.id ? 'true' : null, title: `${r.name} rafı`, onclick: () => selectRack(r.id),
+  }, r.name)));
+  const keep = root.querySelector('.rack-scroll')?.scrollLeft || 0;
+  fitZoom(rk);
+  root.replaceChildren(h('div', { class: 'rackbar' }, tabs, roomBar()), renderRack(rk));
+  root.querySelector('.rack-scroll').scrollLeft = keep;
   applyHighlight(false);
 }
 
 function renderRack(rk) {
   const W = px(sum(rk.col_w));
-  const head = h('header', { class: 'rack-h' },
-    h('span', { class: 'rack-letter' }, rk.name),
-    h('div', { class: 'rack-title' }, h('h2', {}, `${rk.name} rafı`), h('span', { class: 'meta' }, `${rk.ncols} sütun · ${rk.nrows} kat · ${rk.name}-1 … ${rk.name}-${rk.ncols * rk.nrows}`)),
-    h('span', { class: 'hitcount', hidden: true }),
+  const editing = editRackId === rk.id;
+  const reorder = (dir) => api('POST', `/api/racks/${rk.id}/move`, { dir }).then(load);
+  const head = h('header', { class: 'rack-h', style: editing ? null : `max-width:${W + 16}px` },
+    h('h2', {}, `${rk.name} rafı`),
     h('span', { class: 'grow' }),
-    editMode ? [
-      btn('', () => api('POST', `/api/racks/${rk.id}/move`, { dir: -1 }).then(load), 'icon', 'up', 'Yukarı taşı'),
-      btn('', () => api('POST', `/api/racks/${rk.id}/move`, { dir: 1 }).then(load), 'icon', 'down', 'Aşağı taşı'),
+    editing ? [
+      btn('', () => reorder(-1), 'icon', 'left', 'Sırada sola al'),
+      btn('', () => reorder(1), 'icon', 'right', 'Sırada sağa al'),
+      btn('Yeni raf', addRackDialog, '', 'plus'),
       btn('Ayarlar', () => editRack(rk), '', 'gear'),
-    ] : null);
+      btn('Bitti', () => { editRackId = null; renderDepo(); }, 'primary'),
+    ] : btn('Düzenle', () => { editRackId = rk.id; renderDepo(); }, '', 'pen'));
 
   const top = idx.zone.get(`${rk.id}:top`), floor = idx.zone.get(`${rk.id}:floor`);
-  const zoneEl = (cell, cls, label, hgt) => cell ? h('div', { class: `zone ${cls}`, 'data-cell': cell.id, style: `width:${W}px;height:${hgt}px`, onclick: editMode ? () => editCell(cell) : null },
-    h('span', { class: 'zone-label' }, label), renderContent(cell, W, hgt - 18)) : null;
+  const zoneEl = (cell, cls, label) => cell ? h('div', { class: `zone ${cls}`, 'data-cell': cell.id, style: `width:${W}px;height:58px`, onclick: editing ? () => editCell(cell) : null },
+    h('span', { class: 'zone-label' }, label), renderContent(cell, W, 40)) : null;
 
-  const grid = h('div', { class: 'grid', style: `grid-template-columns:${rk.col_w.map((w) => px(w) + 'px').join(' ')};grid-template-rows:${rk.row_h.map((r) => px(r) + 'px').join(' ')}` });
+  const grid = h('div', { class: 'grid', style: `grid-template-columns:${rk.col_w.map((w) => px(w) + 'px').join(' ')};grid-template-rows:${rk.row_h.map((r) => py(r) + 'px').join(' ')}` });
+  const cellEl = (cell, area, w, r) => h('div', { class: `cell k-${cell.kind}`, 'data-cell': cell.id, style: area, onclick: editing ? () => editCell(cell) : null },
+    h('span', { class: 'cell-label' }, cellCode(cell)), renderContent(cell, w, py(rk.row_h[r]) - 20));
   for (let c = 0; c < rk.ncols; c++) for (let r = 0; r < rk.nrows; r++) {
     const cell = idx.grid.get(`${rk.id}:${r}:${c}`);
-    if (!cell) continue;
-    grid.append(h('div', { class: `cell k-${cell.kind}`, 'data-cell': cell.id, style: `grid-column:${c + 1};grid-row:${r + 1}`, onclick: editMode ? () => editCell(cell) : null },
-      h('span', { class: 'cell-label' }, cellCode(cell)), renderContent(cell, px(rk.col_w[c]), px(rk.row_h[r]) - 20)));
+    if (cell && !covered(cell)) grid.append(cellEl(cell, `grid-column:${c + 1};grid-row:${r + 1}`, px(rk.col_w[c]), r));
   }
-  if (editMode) attachGridEditing(grid, rk);
-  return h('section', { class: 'rack' + (editMode ? ' editing' : ''), 'data-rack': rk.id }, head,
+  for (let r = 0; r < rk.nrows; r++) {
+    const cell = idx.row.get(`${rk.id}:${r}`);
+    if (cell) grid.append(cellEl(cell, `grid-column:1 / -1;grid-row:${r + 1}`, W, r));
+  }
+  if (editing) attachGridEditing(grid, rk);
+  return h('section', { class: 'rack' + (editing ? ' editing' : ''), 'data-rack': rk.id }, head,
+    editing ? h('p', { class: 'edit-hint' }, 'Bir göze tıklayıp içeriğini seçin (çekmece, kutu, açık raf, karışık). Çizgileri veya sağ alt köşeyi sürükleyip ölçüyü ve göz sayısını değiştirin.') : null,
     h('div', { class: 'rack-scroll' }, h('div', { class: 'rack-body' },
-      zoneEl(top, 'z-top', `${rk.name} raf üstü`, Math.max(46, px(24))),
+      zoneEl(top, 'z-top', `${rk.name} raf üstü`),
       grid,
-      zoneEl(floor, 'z-floor', `${rk.name} raf dibi · zemin`, Math.max(46, px(26))))));
+      zoneEl(floor, 'z-floor', `${rk.name} raf dibi · zemin`))));
 }
 
 // Göz içeriği: açık raf (parçalar doğrudan), kutular veya çekmeceler
 function renderContent(cell, w, hgt) {
   const places = idx.placesOf.get(cell.id) || [];
   const wrap = h('div', { class: `content k-${cell.kind}` });
+  if (cell.kind === 'mixed') {
+    const pl = places[0];
+    if (!pl) return wrap;
+    const ps = partsAt(pl.id);
+    wrap.append(h('div', { class: 'place mixed', 'data-place': pl.id, title: tip(pl.id, ps), onclick: placeClick(pl.id) },
+      h('span', { class: 'mixnote' }, cell.note || 'Karışık'),
+      ps.length && hgt > 34 ? h('span', { class: 'mixn' }, `${ps.length} parça`) : null));
+    return wrap;
+  }
   if (cell.kind === 'open') {
     const pl = places[0];
     if (!pl) return wrap;
@@ -414,15 +504,16 @@ function renderContent(cell, w, hgt) {
   let i = 0;
   const rowH = Math.max(10, (hgt - 4) / Math.max(1, cell.layout.length));
   for (const n of cell.layout) {
-    const row = h('div', { class: 'prow' });
+    const cw = (w - 16) / Math.max(1, n); // bir çekmeceye düşen genişlik
+    const row = h('div', { class: 'prow' + (cw < 40 ? ' tight' : '') });
     for (let c = 0; c < n; c++) {
       const pl = places[i++];
       if (!pl) continue;
       const ps = partsAt(pl.id);
       const coord = cell.kind === 'drawer' ? `${rowLetter(pl.r)}${pl.c + 1}` : (places.length > 1 ? `${places.indexOf(pl) + 1}` : '');
-      const label = ps.length ? pnTail(ps[0].pn) + (ps.length > 1 ? ` +${ps.length - 1}` : '') : coord;
+      const label = ps.length ? pnTail(ps[0].pn) + (ps.length > 1 && cw >= 52 ? ` +${ps.length - 1}` : '') : coord;
       row.append(h('div', { class: `place ${cell.kind}` + (ps.length ? ' filled' : ''), 'data-place': pl.id, title: tip(pl.id, ps), onclick: placeClick(pl.id) },
-        rowH >= 14 ? h('span', { class: ps.length ? 'ptext' : 'coord' }, label) : null));
+        rowH >= 14 && cw >= 22 ? h('span', { class: ps.length ? 'ptext' : 'coord' }, label) : null));
     }
     wrap.append(row);
   }
@@ -431,13 +522,13 @@ function renderContent(cell, w, hgt) {
 const tip = (placeId, ps) => `${locCode(placeId)}\n` + (ps.map((p) => `${p.pn}  ${p.name}`).join('\n') || 'boş');
 const placeClick = (id) => (e) => {
   if (picking) { e.stopPropagation(); finishPick(id); return; }
-  if (editMode) return; e.stopPropagation(); showPlace(id);
+  if (editRackId != null && view === 'depo') return; e.stopPropagation(); showPlace(id);
 };
 
 // ---------- yer seçme: listeden ara veya rafta tıkla ----------
 let picking = null; // { label, onPick }
 function startPick(label, onPick) {
-  closeModal(); stopPick();
+  closeModal(); stopPick(); if (found) clearSearch();
   picking = { label, onPick };
   document.body.classList.add('picking');
   document.body.append(h('div', { id: 'pickbar', class: 'pickbar' }, icon('pin'), h('span', {}, label), btn('Vazgeç', stopPick, 'small')));
@@ -445,14 +536,14 @@ function startPick(label, onPick) {
 }
 function stopPick() { picking = null; document.body.classList.remove('picking'); $('#pickbar')?.remove(); }
 function finishPick(placeId) { const p = picking; stopPick(); p?.onPick(placeId); }
-const zoneOrder = { top: 0, grid: 1, floor: 2 };
+const zoneOrder = { top: 0, grid: 1, row: 1, floor: 2 };
 function placeList() {
   const roomRank = new Map(S.rooms.map((r, i) => [r.id, i])), rackRank = new Map(S.racks.map((r, i) => [r.id, i]));
-  return S.places.map((pl) => {
+  return S.places.filter((pl) => !covered(idx.cell.get(pl.cell_id))).map((pl) => {
     const cell = pl.cell_id ? idx.cell.get(pl.cell_id) : null, rk = cell ? idx.rack.get(cell.rack_id) : null;
     const key = [roomRank.get(roomOfPlace(pl.id)) ?? 99, rk ? rackRank.get(rk.id) : 999, cell ? zoneOrder[cell.zone] : 9, cell && rk ? cellNo(cell, rk) : 0, pl.r || 0, pl.c || 0];
     const ps = partsAt(pl.id);
-    return { id: pl.id, key, code: locCode(pl.id), ps, hay: norm(locCode(pl.id)) + ' ' + ps.map((p) => p._pn).join(' ') };
+    return { id: pl.id, key, code: locCode(pl.id), ps, note: cell?.note || '', hay: [norm(locCode(pl.id)), norm(cell?.note), ...ps.map((p) => p._pn)].join(' ') };
   }).sort((a, b) => { for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]; return 0; });
 }
 function choosePlace({ title, sub, exclude = [], pickLabel, onPick, back }) {
@@ -463,7 +554,7 @@ function choosePlace({ title, sub, exclude = [], pickLabel, onPick, back }) {
     const toks = text.split(/\s+/).map(norm).filter(Boolean);
     const f = all.filter((x) => (!onlyEmpty || !x.ps.length) && toks.every((t) => x.hay.includes(t)));
     list.replaceChildren(...[f.length ? h('ul', { class: 'plist compact' }, f.slice(0, 120).map((x) => h('li', {},
-      h('div', { class: 'grow' }, h('b', {}, x.code), h('div', { class: 'sub' }, x.ps.length ? x.ps.slice(0, 3).map((p) => p.pn).join(', ') + (x.ps.length > 3 ? ` +${x.ps.length - 3}` : '') : 'boş')),
+      h('div', { class: 'grow' }, h('b', {}, x.code), x.note ? h('div', { class: 'sub' }, x.note) : null, h('div', { class: 'sub' }, x.ps.length ? x.ps.slice(0, 3).map((p) => p.pn).join(', ') + (x.ps.length > 3 ? ` +${x.ps.length - 3}` : '') : 'boş')),
       btn('Seç', () => { closeModal(); onPick(x.id); }, 'small')))) : h('div', { class: 'empty' }, 'Eşleşen yer yok.'),
     f.length > 120 ? h('div', { class: 'fhint' }, `İlk 120 gösteriliyor (${f.length}); yazarak daraltın.`) : null].filter(Boolean));
   };
@@ -508,7 +599,7 @@ function addPartTo(p, after) {
 // Düzenleme: sağ alttan sürükle (sütun/kat sayısı), çizgileri sürükle (ölçü)
 function attachGridEditing(grid, rk) {
   const colPx = (i) => px(rk.col_w[i] ?? rk.col_w[rk.col_w.length - 1]);
-  const rowPx = (i) => px(rk.row_h[i] ?? rk.row_h[rk.row_h.length - 1]);
+  const rowPx = (i) => py(rk.row_h[i] ?? rk.row_h[rk.row_h.length - 1]);
   const drag = (el, onMove, onUp) => el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId); dragging = true;
@@ -555,12 +646,12 @@ function attachGridEditing(grid, rk) {
   });
   let y = 0;
   rk.row_h.forEach((hh, i) => {
-    y += px(hh);
+    y += py(hh);
     const d = h('div', { class: 'divider h', style: `top:${y - 4}px`, title: 'Kat yüksekliği' }, h('span', { class: 'dtag' }));
     let nh = hh;
     drag(d, (ev, ctx) => {
-      nh = Math.max(10, Math.round(hh + (ev.clientY - ctx.y0) / zoom));
-      grid.style.gridTemplateRows = rk.row_h.map((v, k) => px(k === i ? nh : v) + 'px').join(' '); d.firstChild.textContent = `${nh} cm`; d.classList.add('active');
+      nh = Math.max(10, Math.round(hh + (ev.clientY - ctx.y0) / vzoom));
+      grid.style.gridTemplateRows = rk.row_h.map((v, k) => py(k === i ? nh : v) + 'px').join(' '); d.firstChild.textContent = `${nh} cm`; d.classList.add('active');
     }, async () => { d.classList.remove('active'); if (nh !== hh) { const row_h = rk.row_h.slice(); row_h[i] = nh; await api('PUT', '/api/racks/' + rk.id, { row_h }).finally(load); } });
     grid.append(d);
   });
@@ -590,7 +681,13 @@ async function addRackDialog() {
   openSheet(h('div', {}, sheetHead('Yeni raf', idx.room.get(roomId)?.name || 'Düzen'),
     h('p', { class: 'lead' }, 'Her duvar veya ortadaki raf bloğu bir harf alır. Gözler sütun sütun numaralanır: 1. sütun yukarıdan aşağı A-1, A-2, A-3; sonra A-4… Boyutu sonradan sağ alt köşeden sürükleyerek değiştirebilirsiniz.'),
     h('div', { class: 'row' }, field('Harf', name), field('Sütun', cols), field('Kat', rows)),
-    h('div', { class: 'actions' }, btn('Oluştur', async () => { await api('POST', '/api/racks', { name: name.value, cols: cols.value, rows: rows.value, room_id: roomId }); closeModal(); load(); }, 'primary'))));
+    h('div', { class: 'actions' }, btn('Oluştur', async () => {
+      const r = await api('POST', '/api/racks', { name: name.value, cols: cols.value, rows: rows.value, room_id: roomId });
+      closeModal(); rackSel = r.id; store.set('rack', r.id);
+      await load();
+      if (view !== 'depo') switchView('depo');
+      editRackId = r.id; renderDepo();
+    }, 'primary'))));
   name.select();
 }
 function editRack(rk) {
@@ -612,7 +709,7 @@ function editRack(rk) {
         closeModal(); load();
       }, 'primary'),
       h('span', { class: 'grow' }),
-      btn('Rafı sil', async () => { if (confirm(`${rk.name} rafı silinsin mi?`)) { await api('DELETE', '/api/racks/' + rk.id); closeModal(); load(); } }, 'danger', 'trash'))));
+      btn('Rafı sil', async () => { if (confirm(`${rk.name} rafı silinsin mi?`)) { await api('DELETE', '/api/racks/' + rk.id); editRackId = null; closeModal(); load(); } }, 'danger', 'trash'))));
 }
 
 // Göz içeriği seçimi: açık raf / kutu / çekmece + düzen
@@ -622,34 +719,46 @@ const PRESETS = {
 };
 function miniLayout(kind, layout) {
   const el = h('div', { class: `mini k-${kind}` });
-  if (kind === 'open') el.append(h('div', { class: 'mini-open' }));
+  if (isSingle(kind)) el.append(h('div', { class: 'mini-open' }));
   else for (const n of layout) el.append(h('div', { class: 'mini-row' }, Array.from({ length: n }, () => h('i'))));
   return el;
 }
 function editCell(cell) {
-  const zoneName = cell.zone === 'grid' ? 'Göz' : cell.zone === 'top' ? 'Raf üstü' : 'Raf dibi';
-  let kind = cell.kind, layout = cell.layout.length ? cell.layout.slice() : [];
+  const rk = idx.rack.get(cell.rack_id);
+  const isRow = cell.zone === 'row';
+  const zoneName = isRow ? 'Karışık sıra' : cell.zone === 'grid' ? 'Göz' : cell.zone === 'top' ? 'Raf üstü' : 'Raf dibi';
+  let kind = cell.kind, layout = cell.layout.length ? cell.layout.slice() : [], note = cell.note || '', wholeRow = false;
   const body = h('div', {});
   const draw = () => {
-    if (kind !== 'open' && !layout.length) layout = kind === 'box' ? [1] : [4, 4, 4];
+    if (!isSingle(kind) && !layout.length) layout = kind === 'box' ? [1] : [4, 4, 4];
     const custom = h('input', { value: layout.join(', '), placeholder: 'örn. 4, 4, 4', oninput: (e) => { layout = e.target.value.split(/[,\s]+/).map((x) => parseInt(x, 10)).filter((x) => x > 0).map((x) => Math.min(30, x)); preview.replaceChildren(miniLayout(kind, layout)); } });
     const label = h('input', { value: cell.label, placeholder: cellCode({ ...cell, label: '' }) });
     const preview = h('div', { class: 'preview' }, miniLayout(kind, layout));
+    const noteIn = h('input', { value: note, maxlength: 80, placeholder: 'örn. Saros 10 çıkma parçaları', oninput: (e) => { note = e.target.value; } });
+    const rowChk = h('input', { type: 'checkbox', onchange: (e) => { wholeRow = e.target.checked; } }); rowChk.checked = wholeRow;
+    const help = { open: 'Parçalar doğrudan rafın üzerinde durur; göz tek bir yer sayılır.', box: 'Gözde kutu(lar) var. Her kutu ayrı bir yer olur.', drawer: 'Gözde çekmeceli kasa var. Her çekmece ayrı bir yer olur (A1, A2… B1…).', mixed: 'Parçalar karışık durur; arama sadece burayı gösterir, gözle bakılır. Parçaları tek tek girmek zorunda değilsiniz, aşağıdaki not aramada bulunur.' };
     body.replaceChildren(h('div', {},
       sheetHead(cellCode(cell), zoneName + ' içeriği'),
-      h('div', { class: 'seg', role: 'tablist' }, Object.entries(KIND_NAMES).map(([k, t]) => h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { if (k !== kind) { kind = k; layout = []; draw(); } } }, t))),
-      h('p', { class: 'fhint' }, kind === 'open' ? 'Parçalar doğrudan rafın üzerinde durur; göz tek bir yer sayılır.'
-        : kind === 'box' ? 'Gözde kutu(lar) var. Her kutu ayrı bir yer olur.' : 'Gözde çekmeceli kasa var. Her çekmece ayrı bir yer olur (A1, A2… B1…).'),
-      kind === 'open' ? preview : [
+      isRow ? null : h('div', { class: 'seg', role: 'tablist' }, Object.entries(KIND_NAMES).map(([k, t]) => h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { if (k !== kind) { kind = k; layout = []; draw(); } } }, t))),
+      h('p', { class: 'fhint' }, help[kind]),
+      kind === 'mixed' ? [
+        field('Not: burada ne var? (aramada bununla bulunur)', noteIn),
+        cell.zone === 'grid' && rk.ncols > 1 ? h('label', { class: 'field check' }, rowChk, h('span', {}, `Bütün ${rowName(cell.r, rk.nrows)} boydan boya tek bölme olsun`), h('span', { class: 'fhint' }, 'Bu sıradaki gözlerin parçaları tek alana toplanır. Diğer gözlerin numaraları değişmez.')) : null,
+      ] : kind === 'open' ? preview : [
         h('div', { class: 'presets' }, PRESETS[kind].map((p) => h('button', { type: 'button', class: 'preset' + (p.join() === layout.join() ? ' on' : ''), title: p.join(', '), onclick: () => { layout = p.slice(); draw(); } }, miniLayout(kind, p)))),
         field('Özel düzen: yukarıdan aşağı her sıradaki adet', custom, 'Örn. "2" = yan yana 2 orta boy, "1, 1" = üst üste 2, "6, 6, 4" = 3 sıra'),
         preview,
       ],
-      cell.zone === 'grid' ? field('Özel ad (boş bırakılırsa otomatik numara)', label) : null,
+      cell.zone === 'grid' && kind !== 'mixed' ? field('Özel ad (boş bırakılırsa otomatik numara)', label) : null,
       h('div', { class: 'actions' }, btn('Kaydet', async () => {
-        await api('PUT', '/api/cells/' + cell.id, { kind, layout, label: cell.zone === 'grid' ? label.value : undefined });
+        if (wholeRow && kind === 'mixed') await api('POST', `/api/racks/${rk.id}/rows/${cell.r}/mixed`, { note });
+        else await api('PUT', '/api/cells/' + cell.id, { kind, layout, note, label: cell.zone === 'grid' && kind !== 'mixed' ? label.value : undefined });
         closeModal(); load();
-      }, 'primary'), btn('Vazgeç', closeModal, 'ghost'))));
+      }, 'primary'), btn('Vazgeç', closeModal, 'ghost'),
+      isRow ? [h('span', { class: 'grow' }), btn('Sırayı gözlere ayır', async () => {
+        if (!confirm('Bu sıra tekrar ayrı gözlere bölünsün mü?\nBuradaki parçalar sıranın ilk gözüne taşınır.')) return;
+        await api('DELETE', `/api/cells/${cell.id}/row`); closeModal(); load();
+      }, 'danger')] : null)));
   };
   draw();
   openSheet(body);
@@ -664,6 +773,7 @@ function showPlace(placeId) {
   markSelected(placeId);
   openSheet(h('div', {},
     sheetHead(locCode(placeId), cell ? `${idx.rack.get(cell.rack_id).name} rafı · ${KIND_NAMES[cell.kind]}` : 'Alan'),
+    cell?.note ? h('p', { class: 'lead' }, cell.note) : null,
     ps.length ? h('ul', { class: 'plist' }, ps.map((p) => h('li', {},
       thumb(p, 44),
       h('div', { class: 'grow' }, h('button', { class: 'linkbtn pn', onclick: () => showPart(p.id) }, p.pn), h('div', { class: 'sub' }, p.name)),
@@ -750,7 +860,7 @@ async function planDelete() {
 }
 let nudgeTimer = null;
 function planKeys(e) {
-  if (view !== 'room' || roomMode !== 'plan' || !editMode || isOpen() || picking) return;
+  if (view !== 'room' || roomMode !== 'plan' || !editPlan || isOpen() || picking) return;
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
@@ -775,7 +885,7 @@ function planKeys(e) {
 document.addEventListener('keydown', planKeys);
 // 3B düzenleme kısayolları: R döndür, Esc seçimi bırak
 document.addEventListener('keydown', (e) => {
-  if (view !== 'room' || roomMode !== '3d' || !editMode || isOpen() || picking || e.ctrlKey || e.metaKey) return;
+  if (view !== 'room' || roomMode !== '3d' || !editPlan || isOpen() || picking || e.ctrlKey || e.metaKey) return;
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const sel = window.Room3D?.selected(); if (!sel) return;
@@ -787,26 +897,37 @@ document.addEventListener('keydown', (e) => {
   api('PUT', (sel.kind === 'rack' ? '/api/racks/' : '/api/room-items/') + o.id, { rot: norm360(o.rot + 90) }).then(load);
 });
 
+let flyNext = null; // "3B'de göster" ile gelindiyse kameranın gideceği yer
+function show3d(placeId) {
+  roomMode = '3d'; store.set('roomMode', '3d');
+  focusOn(placeId); flyNext = placeId;
+  if (view !== 'room') switchView('room'); else renderRoom();
+}
 function renderRoom() {
   const root = $('#view-room');
+  const mode = (m) => { roomMode = m; store.set('roomMode', m); selRoom = null; renderRoom(); };
   const seg = h('div', { class: 'seg' },
-    h('button', { type: 'button', class: roomMode === '3d' ? 'on' : '', onclick: () => { roomMode = '3d'; store.set('roomMode', '3d'); renderRoom(); } }, icon('cube'), '3B görünüm'),
-    h('button', { type: 'button', class: roomMode === 'plan' ? 'on' : '', onclick: () => { roomMode = 'plan'; store.set('roomMode', 'plan'); renderRoom(); } }, icon('map'), 'Plan'));
-  if (roomMode === '3d') {
-    if (!room3dHost) room3dHost = h('div', { class: 'room3d' });
-    const bar = h('div', { class: 'toolbar' }, seg,
-      btn('İzometrik', () => window.Room3D?.setCamera('iso'), 'ghost small'),
-      btn('Perspektif', () => window.Room3D?.setCamera('persp'), 'ghost small'),
-      btn('Ortala', () => window.Room3D?.reset(), 'ghost small', 'rotate'),
-      S.rooms.length > 1 ? btn('Tüm depolar', () => window.Room3D?.showAll(), 'ghost small', 'layers', 'Bütün depoları birlikte göster') : null,
-      h('span', { class: 'hint' }, editMode
-        ? 'Düzenleme: rafı/nesneyi tutup sürükleyerek taşıyın · R: seçiliyi 90° döndür · Esc: seçimi bırak · boş yeri sürükleyince kamera döner. Duvar çizmek için "Plan" sekmesi.'
-        : 'Sol tık + sürükle: döndür · Sağ tık + sürükle: kaydır · Tekerlek: yakınlaştır. Rafa tıklayınca o göze gidilir.'
-        + (S.rooms.length > 1 ? ' Depolar yan yana durur; bir deponun zeminine veya üstteki sekmesine tıklayınca o depoya yaklaşılır.' : ' Rafları taşımak için üstteki "Düzenle" anahtarını açın.')));
-    root.replaceChildren(roomBar(), bar, room3dHost);
-    const start = () => window.Room3D.mount(room3dHost, scene3d(), {
+    h('button', { type: 'button', class: roomMode === '3d' ? 'on' : '', onclick: () => mode('3d') }, icon('cube'), '3B'),
+    h('button', { type: 'button', class: roomMode === 'plan' ? 'on' : '', onclick: () => mode('plan') }, icon('map'), 'Plan'));
+  const editBtn = editPlan
+    ? btn('Bitti', () => { editPlan = false; selRoom = null; wallDraw = null; window.Room3D?.clearSelection(); renderRoom(); }, 'primary')
+    : btn('Düzenle', () => { editPlan = true; renderRoom(); }, '', 'pen', 'Rafları ve duvarları taşıyın');
+  if (roomMode !== '3d') return renderPlan(root, seg, editBtn);
+  if (!room3dHost) room3dHost = h('div', { class: 'room3d' });
+  const cam = (label, fn, title) => btn(label, fn, 'small', null, title);
+  root.replaceChildren(h('div', { class: 'stage' }, room3dHost,
+    h('div', { class: 'float tl' }, seg, roomBar()),
+    h('div', { class: 'float tr' }, editBtn),
+    h('div', { class: 'float br' },
+      cam('İzometrik', () => window.Room3D?.setCamera('iso')),
+      cam('Perspektif', () => window.Room3D?.setCamera('persp')),
+      cam('Ortala', () => window.Room3D?.reset()),
+      S.rooms.length > 1 ? cam('Tüm depolar', () => window.Room3D?.showAll(), 'Bütün depoları birlikte göster') : null),
+    h('div', { class: 'float bl hint3d' }, editPlan ? 'Rafı tutup sürükleyin · R: döndür · Esc: seçimi bırak' : 'Sürükle: döndür · Sağ tık: kaydır · Tekerlek: yakınlaştır')));
+  const start = () => {
+    window.Room3D.mount(room3dHost, scene3d(), {
       onPick: pick3d, onRoom: (id) => { if (id !== roomId) setRoom(id); },
-      editable: editMode,
+      editable: editPlan,
       onDrag: (on) => { dragging = on; },
       onSelect: (o) => { if (o) toast(`${o.label} seçildi · sürükleyerek taşıyın, R ile 90° döndürün`); },
       onMove: async ({ kind, id, x, y }) => {
@@ -814,17 +935,16 @@ function renderRoom() {
         load();
       },
     });
-    if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
-    return;
-  }
-  renderPlan(root, seg);
+    if (flyNext != null) { const target = flyNext; flyNext = null; window.Room3D.setHits(new Set([target, ...hitLocs()]), { fly: true }); }
+  };
+  if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
 }
 // 3B sahne için veri
 // Tüm depolar birlikte çizilir (yan yana); kamera seçili depoya odaklanır
 function scene3d() {
   const rackData = (rk) => ({
     ...rk,
-    cells: S.cells.filter((c) => c.rack_id === rk.id).map((c) => ({ ...c, code: cellCode(c), places: (idx.placesOf.get(c.id) || []).map((pl) => ({ ...pl, code: locCode(pl.id), n: (idx.partsAt.get(pl.id) || []).length })) })),
+    cells: S.cells.filter((c) => c.rack_id === rk.id && !covered(c)).map((c) => ({ ...c, code: cellCode(c), places: (idx.placesOf.get(c.id) || []).map((pl) => ({ ...pl, code: locCode(pl.id), n: (idx.partsAt.get(pl.id) || []).length })) })),
   });
   const itemData = (it) => ({ ...it, place: idx.itemPlace.get(it.id)?.id || null, n: (idx.partsAt.get(idx.itemPlace.get(it.id)?.id) || []).length });
   return {
@@ -843,11 +963,14 @@ function pick3d(placeId, cellId) {
   gotoPlace(placeId, cellId);
 }
 function gotoPlace(placeId, cellId) {
-  const rid = placeId ? roomOfPlace(placeId) : idx.rack.get(idx.cell.get(cellId)?.rack_id)?.room_id;
-  if (rid != null && rid !== roomId) { roomId = rid; store.set('room', rid); }
-  switchView('depo');
-  const el = (placeId && document.querySelector(`.place[data-place="${placeId}"]`)) || document.querySelector(`[data-cell="${cellId}"]`);
-  el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  if (placeId) focusOn(placeId);
+  else {
+    const rk = idx.rack.get(idx.cell.get(cellId)?.rack_id);
+    if (rk) { roomId = rk.room_id; store.set('room', roomId); rackSel = rk.id; store.set('rack', rk.id); }
+  }
+  if (view !== 'depo') switchView('depo'); else render();
+  const el = (placeId && document.querySelector(`.place[data-place="${placeId}"]`)) || document.querySelector(`#view-depo [data-cell="${cellId}"]`);
+  el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 3200);
   if (placeId) showPlace(placeId);
 }
@@ -861,19 +984,19 @@ const halfW = (o) => (o.w ?? sum(o.col_w)) / 2, halfH = (o) => (o.h ?? o.depth) 
 const clampX = (o, x) => Math.max(-halfW(o), x), clampY = (o, y) => Math.max(-halfH(o), y); // merkez tuvalin içinde kalsın
 // Duvar çizme aracı: { T: kalınlık, last: son köşe {x,y} | null }
 let wallDraw = null;
-function renderPlan(root, seg) {
+function renderPlan(root, seg, editBtn) {
   const hits = hitLocs();
-  document.body.classList.toggle('searching', !!query.trim());
+  document.body.classList.toggle('searching', hits.size > 0);
   const racks = roomRacks(), items = roomItems();
-  if (!editMode) wallDraw = null;
-  const room = h('div', { class: 'plan' + (editMode ? ' editing' : '') + (wallDraw ? ' drawing' : '') });
+  if (!editPlan) wallDraw = null;
+  const room = h('div', { class: 'plan' + (editPlan ? ' editing' : '') + (wallDraw ? ' drawing' : '') });
   // tuval, nesneler sığacak kadar büyür
   let maxX = 1300, maxY = 800;
   const grow = (x, y, w, hh) => { const r = Math.hypot(w, hh) / 2; maxX = Math.max(maxX, x + w / 2 + r); maxY = Math.max(maxY, y + hh / 2 + r); };
   racks.forEach((rk) => grow(rk.x, rk.y, sum(rk.col_w), rk.depth));
   items.forEach((it) => grow(it.x, it.y, it.w, it.h));
   room.style.width = Math.ceil(maxX + 300) + 'px'; room.style.height = Math.ceil(maxY + 240) + 'px';
-  room.addEventListener('click', (e) => { if (editMode && e.target === room && selRoom) { selRoom = null; renderRoom(); } });
+  room.addEventListener('click', (e) => { if (editPlan && e.target === room && selRoom) { selRoom = null; renderRoom(); } });
 
   const place = (el, x, y, w, hh, rot) => Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', transform: `rotate(${rot}deg)` });
   // pointer sürükleme yardımcısı
@@ -884,7 +1007,7 @@ function renderPlan(root, seg) {
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
   const drag = (el, obj, save) => el.addEventListener('pointerdown', (e) => {
-    if (!editMode || e.button !== 0) return;
+    if (!editPlan || e.button !== 0) return;
     const p0 = { x: obj.x, y: obj.y }, sx = e.clientX, sy = e.clientY; let moved = false;
     track(el, e, (ev) => {
       moved = true;
@@ -939,16 +1062,17 @@ function renderPlan(root, seg) {
     const el = h('div', { class: 'pr' + (isSel ? ' sel' : ''), title: `${rk.name} rafı` });
     const segs = rk.col_w.map((w, c) => {
       const colCells = Array.from({ length: rk.nrows }, (_, r) => idx.grid.get(`${rk.id}:${r}:${c}`)).filter(Boolean);
-      const hl = colCells.flatMap((cl) => (idx.placesOf.get(cl.id) || []).map((p) => p.id)).filter((id) => hits.has(id));
+      const rows = Array.from({ length: rk.nrows }, (_, r) => idx.row.get(`${rk.id}:${r}`)).filter(Boolean);
+      const hl = [...colCells, ...rows].flatMap((cl) => (idx.placesOf.get(cl.id) || []).map((p) => p.id)).filter((id) => hits.has(id));
       return h('div', { class: 'pseg' + (hl.length ? ' hit' : ''), style: `width:${w}px`,
-        onclick: (e) => { if (el.dataset.moved) return; e.stopPropagation(); if (editMode) { selRoom = { kind: 'rack', id: rk.id }; renderRoom(); } else gotoPlace(hl[0], colCells[0]?.id); } },
+        onclick: (e) => { if (el.dataset.moved) return; e.stopPropagation(); if (editPlan) { selRoom = { kind: 'rack', id: rk.id }; renderRoom(); } else gotoPlace(hl[0], colCells[0]?.id); } },
       h('span', {}, `${rk.name}-${colNo(rk, c) * rk.nrows + 1}…${(colNo(rk, c) + 1) * rk.nrows}`), hl.length ? h('span', { class: 'phit' }, locCode(hl[0]) + (hl.length > 1 ? ` +${hl.length - 1}` : '')) : null);
     });
     const zoneHit = ['top', 'floor'].some((z) => (idx.placesOf.get(idx.zone.get(`${rk.id}:${z}`)?.id) || []).some((p) => hits.has(p.id)));
     el.append(h('span', { class: 'pname' + (zoneHit ? ' hit' : '') }, rk.name), h('div', { class: 'psegs' }, segs), h('div', { class: 'pfront' }));
     place(el, rk.x, rk.y, W, rk.depth, rk.rot);
     const saveRack = (body) => api('PUT', '/api/racks/' + rk.id, body);
-    if (editMode) {
+    if (editPlan) {
       el.addEventListener('click', () => { if (el.dataset.moved) return; selRoom = { kind: 'rack', id: rk.id }; renderRoom(); });
       drag(el, rk, saveRack);
       if (isSel) rotKnob(el, rk, null, saveRack);
@@ -960,11 +1084,11 @@ function renderPlan(root, seg) {
     const n = fpl ? partsAt(fpl.id).length : 0;
     const isSel = selRoom?.kind === 'item' && selRoom.id === it.id;
     const el = h('div', { class: 'pi ' + it.kind + (fpl && hits.has(fpl.id) ? ' hit' : '') + (isSel ? ' sel' : ''), title: it.label || '',
-      onclick: (e) => { e.stopPropagation(); if (el.dataset.moved) return; if (editMode) { selRoom = { kind: 'item', id: it.id }; renderRoom(); } else if (fpl) showPlace(fpl.id); } },
+      onclick: (e) => { e.stopPropagation(); if (el.dataset.moved) return; if (editPlan) { selRoom = { kind: 'item', id: it.id }; renderRoom(); } else if (fpl) showPlace(fpl.id); } },
     h('span', {}, it.label), n ? h('span', { class: 'sub' }, `${n} parça`) : null);
     place(el, it.x, it.y, it.w, it.h, it.rot);
     const saveItem = (body) => api('PUT', '/api/room-items/' + it.id, body);
-    if (editMode) {
+    if (editPlan) {
       drag(el, it, saveItem);
       if (isSel) { const tag = rotKnob(el, it, null, saveItem); resizeHandles(el, it, tag); }
     }
@@ -973,8 +1097,8 @@ function renderPlan(root, seg) {
 
   if (wallDraw) setupWallDraw(room, items);
 
-  const bar = h('div', { class: 'toolbar' }, seg);
-  if (editMode) {
+  const bar = h('div', { class: 'toolbar' }, seg, roomBar(), editBtn);
+  if (editPlan) {
     bar.append(btn(wallDraw ? 'Çizimi bitir' : 'Duvar çiz', () => {
       wallDraw = wallDraw ? null : { T: Math.min(60, Math.max(10, +store.get('wallT', 15) || 15)), last: null };
       selRoom = null; renderRoom();
@@ -984,7 +1108,7 @@ function renderPlan(root, seg) {
         h('input', { type: 'number', min: 10, max: 60, step: 1, value: wallDraw.T, style: 'width:64px', onchange: (e) => { wallDraw.T = Math.min(60, Math.max(10, +e.target.value || 15)); store.set('wallT', wallDraw.T); } }),
         h('span', { class: 'unit' }, 'cm'),
         h('span', { class: 'hint' }, 'Tıkla: başlangıç · her tık: köşe · çift tık / sağ tık / Esc: zinciri bitir · Shift: serbest açı (yoksa 15° adım). Uçlar mevcut duvar uçlarına yapışır.'));
-      root.replaceChildren(roomBar(), bar, h('div', { class: 'plan-wrap' }, room));
+      root.replaceChildren(bar, h('div', { class: 'plan-wrap' }, room));
       return;
     }
     bar.append(...Object.entries(DECOR).map(([k, [lbl, w, hh]]) => btn(lbl, async () => {
@@ -1015,8 +1139,8 @@ function renderPlan(root, seg) {
     } else bar.append(h('span', { class: 'hint' }, 'Nesneyi sürükleyerek taşıyın (1 kare = 20 cm). Seçince kenar/köşe tutamaçlarından boyutlandırın, üstteki yuvarlak düğmeden döndürün. Turuncu çizgi rafın ön yüzüdür.'));
     if (planClip) bar.append(btn(`Yapıştır: ${planClip.label}`, planPaste, 'ghost small', 'paste', 'Yapıştır (Ctrl+V). Başka depoya geçip de yapıştırabilirsiniz.'));
     bar.append(h('span', { class: 'hint keys' }, 'Kısayollar: Ctrl+C kopyala · Ctrl+V yapıştır · Ctrl+D çoğalt · R 90° · Ok tuşları 10 cm (Shift 1 cm) · Delete sil · Esc seçimi bırak'));
-  } else bar.append(h('span', { class: 'hint' }, 'Rafa tıklayınca önden görünümüne gidilir. Arama yapınca parçanın olduğu raf bölümü turuncu olur. Düzenlemek için sağ üstten "Düzenle"yi açın.'));
-  root.replaceChildren(roomBar(), bar, h('div', { class: 'plan-wrap' }, room));
+  } else bar.append(h('span', { class: 'hint' }, 'Rafa tıklayınca önden görünümü açılır.'));
+  root.replaceChildren(bar, h('div', { class: 'plan-wrap' }, room));
 }
 
 // Plan üzerinde duvar çizimi: tıklanan noktalar arasına duvar parçası eklenir
@@ -1079,7 +1203,7 @@ function setupWallDraw(room, items) {
 
 // ---------- Parçalar (katalog) ----------
 let searchStats = null, statsLoading = false;
-let partFilter = '', partCat = '', partShow = '', partModel = store.get('partModel', '');
+let partFilter = '', partCat = '', partShow = 'placed', partModel = store.get('partModel', '');
 const PART_LIMIT = 200;
 function renderParts() {
   const root = $('#view-parts');
@@ -1108,7 +1232,7 @@ function renderParts() {
   const modelSel = h('select', { title: 'Uyumlu model', style: 'max-width:240px', onchange: (e) => { partModel = e.target.value; store.set('partModel', partModel); renderParts(); } },
     h('option', { value: '' }, 'Tüm modeller'), idx.models.map(([k, m]) => h('option', { value: k, selected: k === partModel }, `${m.label} (${m.n})`)));
   const showSel = h('select', { title: 'Gösterilecek parçalar', onchange: (e) => { partShow = e.target.value; searchStats = null; renderParts(); } },
-    [['', 'Tüm parçalar'], ['placed', 'Depoda yeri olanlar'], ['missing', `Aranan ama yeri girilmemiş${searchStats ? ` (${missing.length})` : ''}`]].map(([v, t]) => h('option', { value: v, selected: v === partShow }, t)));
+    [['placed', 'Depoda yeri olanlar'], ['', 'Bütün katalog'], ['missing', `Aranan ama yeri girilmemiş${searchStats ? ` (${missing.length})` : ''}`]].map(([v, t]) => h('option', { value: v, selected: v === partShow }, t)));
   const file = h('input', { type: 'file', accept: '.csv,.txt', hidden: true, onchange: importCsv });
   root.replaceChildren(
     h('div', { class: 'toolbar' }, filter, showSel, modelSel, catSel, h('span', { class: 'grow' }),
@@ -1134,7 +1258,8 @@ function renderParts() {
             btn('Yer ver', () => addPartTo(p, () => { switchView('parts'); }), 'small', 'plus'),
             btn('', async () => { await api('DELETE', '/api/search-log/' + p.id); searchStats = null; renderParts(); }, 'icon ghost small', 'x', 'Listeden kaldır'))
             : btn('Bul', () => gotoPart(p), 'ghost small')));
-      }))) : h('div', { class: 'empty' }, missMode ? 'Aranıp da yeri girilmemiş parça yok.' : 'Parça yok.'));
+      }))) : h('div', { class: 'empty' }, missMode ? 'Aranıp da yeri girilmemiş parça yok.' : 'Depoda yeri olan parçalar arasında yok.',
+      partShow === 'placed' && partFilter.trim() && matchParts(partFilter).length ? h('div', { style: 'margin-top:10px' }, btn(`Bütün katalogda ${matchParts(partFilter).length} sonuç var — göster`, () => { partShow = ''; renderParts(); }, 'small')) : null));
 }
 async function importCatalog(ask = true) {
   if (ask && !confirm('Tüm katalog paketleri içe aktarılsın mı?\n\nMevcut parçalarınızın adları ve depodaki yerleri korunur; yeni parçalar eklenir; resim, kategori, alternatif ve uyumlu cihaz bilgileri güncellenir.')) return;
@@ -1344,11 +1469,13 @@ function exportCsv() {
 }
 
 // ---------- Sade (telefon) görünümü ----------
-// Telefonda otomatik açılır: büyük arama kutusu, sonuç listesi; parçaya dokununca yer tarifi + raf şeması + 3B görünüm.
+// Telefonda otomatik açılır: büyük arama kutusu, sonuç listesi; parçaya dokununca büyük yer kodu + raf çizimi.
+// Düzenleme araçları gizli: ana ekrandaki TD logosuna 2 saniye basılı tutunca açılır / kapanır.
 const urlUi = new URLSearchParams(location.search);
 if (urlUi.has('sade')) store.set('ui', 'sade'); else if (urlUi.has('tam')) store.set('ui', 'tam');
 let mobile = (store.get('ui', null) || (matchMedia('(max-width: 760px)').matches ? 'sade' : 'tam')) === 'sade';
-let mq = '', mPart = null, mFlown = null;
+let mq = '', mPart = null, mFlown = null, m3d = false; // mPart: parça id'si veya karışık bölme için { place }
+let mEdit = store.get('mEdit', false);
 function setUi(m) {
   mobile = m; store.set('ui', m ? 'sade' : 'tam');
   document.body.classList.toggle('mobile', mobile);
@@ -1356,110 +1483,140 @@ function setUi(m) {
   if (!mobile) { mPart = null; for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view; }
   window.scrollTo(0, 0);
   render();
+  renderAnswer();
   if (!mobile) window.Room3D?.reset(); // telefon görünümünde çekmeceye yaklaşılmıştı; depoyu ortala
 }
 
-// "G-4" gözünde "yukarıdan 2. sıra, soldan 3. çekmece" gibi yer tarifi
-function placeGuide(placeId) {
-  const pl = idx.place.get(placeId); if (!pl) return null;
-  const rid = roomOfPlace(placeId);
-  const roomName = S.rooms.length > 1 ? idx.room.get(rid)?.name : null;
-  if (pl.item_id) return { roomName, steps: ['Yerdeki işaretli alanda'] };
-  const cell = idx.cell.get(pl.cell_id), rk = idx.rack.get(cell?.rack_id);
-  if (!cell || !rk) return null;
-  const steps = [`${rk.name} rafı`];
-  if (cell.zone === 'top') steps.push('Rafın en üstünde');
-  else if (cell.zone === 'floor') steps.push('Rafın en altında, yerde');
-  else {
-    const a = [];
-    if (rk.ncols > 1) a.push(`soldan ${cell.c + 1}. sütun`);
-    if (rk.nrows > 1) a.push(`yukarıdan ${cell.r + 1}. kat`);
-    if (a.length) steps.push(cap(a.join(', ')));
-  }
-  if (cell.kind === 'open') steps.push('Açık rafta');
-  else {
-    const noun = cell.kind === 'drawer' ? 'çekmece' : 'kutu';
-    const rows = cell.layout.length || 1, inRow = cell.layout[pl.r] || 1;
-    if (rows > 1 && inRow > 1) steps.push(`Yukarıdan ${pl.r + 1}. sıra, soldan ${pl.c + 1}. ${noun}`);
-    else if (rows > 1) steps.push(`Yukarıdan ${pl.r + 1}. ${noun}`);
-    else if (inRow > 1) steps.push(`Soldan ${pl.c + 1}. ${noun}`);
-    else steps.push(cell.kind === 'drawer' ? 'Tek çekmece' : 'Kutunun içinde');
-  }
-  return { roomName, steps, cell, rk, pl };
-}
-const cap = (t) => t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
-
-// Rafın önden küçük şeması: bulunan göz turuncu
-function miniRack(rk, cell) {
+// Rafın önden küçük çizimi: bulunan göz turuncu. onPick verilirse gözlere dokunulabilir (yer seçme).
+function miniRack(rk, cell, onPick) {
+  const part = (cls, c, style, text) => h(onPick ? 'button' : 'div', { class: cls + (c && cell && c.id === cell.id ? ' hit' : ''), style, type: onPick ? 'button' : null, onclick: onPick && c ? () => onPick(c) : null }, text);
   const grid = h('div', { class: 'mrack-grid', style: `grid-template-columns:${rk.col_w.map((w) => w + 'fr').join(' ')};grid-template-rows:${rk.row_h.map((x) => x + 'fr').join(' ')}` });
-  for (let r = 0; r < rk.nrows; r++) for (let c = 0; c < rk.ncols; c++) {
-    const cl = idx.grid.get(`${rk.id}:${r}:${c}`);
-    grid.append(h('div', { class: 'mrack-c' + (cl && cl.id === cell.id ? ' hit' : ''), style: `grid-row:${r + 1};grid-column:${c + 1}` }, String(colNo(rk, c) * rk.nrows + r + 1)));
+  for (let r = 0; r < rk.nrows; r++) {
+    const row = idx.row.get(`${rk.id}:${r}`);
+    if (row) { grid.append(part('mrack-c mix', row, `grid-row:${r + 1};grid-column:1 / -1`, row.note || 'karışık')); continue; }
+    for (let c = 0; c < rk.ncols; c++) {
+      const cl = idx.grid.get(`${rk.id}:${r}:${c}`);
+      grid.append(part('mrack-c' + (cl?.kind === 'mixed' ? ' mix' : ''), cl, `grid-row:${r + 1};grid-column:${c + 1}`, String(colNo(rk, c) * rk.nrows + r + 1)));
+    }
   }
-  return h('div', { class: 'mrack' },
-    h('div', { class: 'mrack-zone' + (cell.zone === 'top' ? ' hit' : '') }, 'üst'),
+  return h('div', { class: 'mrack' + (onPick ? ' picker' : '') },
+    part('mrack-zone', idx.zone.get(`${rk.id}:top`), null, onPick ? 'raf üstü' : 'üst'),
     grid,
-    h('div', { class: 'mrack-zone' + (cell.zone === 'floor' ? ' hit' : '') }, 'dip'),
+    part('mrack-zone', idx.zone.get(`${rk.id}:floor`), null, onPick ? 'raf dibi' : 'dip'),
     h('div', { class: 'mcap' }, `${rk.name} rafı (önden)`));
 }
 // Gözün içi: çekmece/kutu dizilimi, bulunan çekmece turuncu
-function miniCell(cell, pl) {
-  if (cell.kind === 'open') return null;
-  const rows = cell.layout.map((n, r) => h('div', { class: 'mcell-row' },
-    Array.from({ length: n }, (_, c) => h('div', { class: 'mcell-c ' + cell.kind + (r === pl.r && c === pl.c ? ' hit' : '') }, cell.kind === 'drawer' ? rowLetter(r) + (c + 1) : String(c + 1)))));
-  return h('div', { class: 'mcell' }, h('div', { class: 'mcell-box' }, rows), h('div', { class: 'mcap' }, `${cellCode(cell)} içi`));
+function miniCell(cell, pl, onPick) {
+  if (isSingle(cell.kind)) return null;
+  const places = idx.placesOf.get(cell.id) || [];
+  const rows = cell.layout.map((n, r) => h('div', { class: 'mcell-row' }, Array.from({ length: n }, (_, c) => {
+    const x = places.find((q) => q.r === r && q.c === c);
+    return h(onPick ? 'button' : 'div', { class: 'mcell-c ' + cell.kind + (pl && r === pl.r && c === pl.c ? ' hit' : '') + (onPick && x && partsAt(x.id).length ? ' full' : ''), type: onPick ? 'button' : null, onclick: onPick && x ? () => onPick(x) : null },
+      cell.kind === 'drawer' ? rowLetter(r) + (c + 1) : String(c + 1));
+  })));
+  return h('div', { class: 'mcell' + (onPick ? ' picker' : '') }, h('div', { class: 'mcell-box', style: `height:${Math.max(130, cell.layout.length * (onPick ? 46 : 24))}px` }, rows), h('div', { class: 'mcap' }, `${cellCode(cell)} içi`));
 }
-function locCard(placeId, note) {
-  const g = placeGuide(placeId);
+// Yer kartı: büyük yer kodu + raf ve göz çizimi
+function locCard(placeId, note, actions) {
+  const pl = idx.place.get(placeId);
+  const cell = pl?.cell_id ? idx.cell.get(pl.cell_id) : null, rk = cell ? idx.rack.get(cell.rack_id) : null;
+  const room = S.rooms.length > 1 && !inMain(placeId) ? idx.room.get(roomOfPlace(placeId))?.name : null;
   return h('div', { class: 'mloc' },
     note ? h('div', { class: 'mloc-note' }, note) : null,
     h('div', { class: 'mloc-code' }, icon('pin'), locCode(placeId)),
-    g?.roomName ? h('div', { class: 'mloc-room' }, g.roomName) : null,
-    g ? h('ol', { class: 'mloc-steps' }, g.steps.map((t) => h('li', {}, t))) : null,
-    g?.cell ? h('div', { class: 'mloc-maps' }, miniRack(g.rk, g.cell), miniCell(g.cell, g.pl)) : null);
+    room ? h('div', { class: 'mloc-room' }, room) : null,
+    cell?.kind === 'mixed' ? h('div', { class: 'mloc-mix' }, (cell.note ? cell.note + ' · ' : '') + 'karışık bölme, gözle bakın') : null,
+    rk ? h('div', { class: 'mloc-maps' }, miniRack(rk, cell), miniCell(cell, pl)) : h('div', { class: 'mloc-mix' }, 'Yerdeki işaretli alanda'),
+    actions || null);
 }
+
+// Telefonda yer seçme: raf → göz → çekmece
+function mPickPlace(title, onPick) {
+  const done = (id) => { closeModal(); onPick(id); };
+  const stepRack = () => openSheet(h('div', {}, sheetHead(title, 'Hangi raf?'),
+    S.rooms.map((room) => [S.rooms.length > 1 ? h('div', { class: 'mhead' }, room.name) : null,
+      h('div', { class: 'mracks' }, S.racks.filter((r) => r.room_id === room.id).map((r) => h('button', { type: 'button', class: 'rtab', onclick: () => stepCell(r) }, r.name)))])));
+  const stepCell = (rk) => openSheet(h('div', {}, sheetHead(`${rk.name} rafı`, 'Hangi göz?', btn('Geri', stepRack, 'ghost small')), miniRack(rk, null, (cell) => {
+    const pls = idx.placesOf.get(cell.id) || [];
+    if (pls.length === 1) return done(pls[0].id);
+    openSheet(h('div', {}, sheetHead(cellCode(cell), 'Hangi çekmece?', btn('Geri', () => stepCell(rk), 'ghost small')), miniCell(cell, null, (x) => done(x.id))));
+  })));
+  stepRack();
+}
+const mMove = (p, from) => mPickPlace(`${p.pn} nereye?`, async (to) => {
+  if (to === from) return toast('Aynı yer seçildi', true);
+  await api('POST', `/api/places/${from}/move`, { to, part_ids: [p.id] });
+  await load(); toast(`Taşındı: ${locCode(to)}`);
+});
+const mAdd = (p) => mPickPlace(`${p.pn} nereye?`, async (to) => {
+  await api('POST', `/api/places/${to}/parts`, { part_id: p.id });
+  await load(); toast(`${p.pn} → ${locCode(to)}`);
+});
 
 function mRow(p) {
   const w = whereIs(p.id);
   const first = w.own[0] ?? w.alt[0]?.place;
   return h('button', { type: 'button', class: 'mres', onclick: () => openMPart(p) }, thumb(p, 52),
     h('div', { class: 'mres-main' },
-      h('div', { class: 'mres-top' }, h('span', { class: 'pn' }, p.pn)),
-      h('div', { class: 'mres-name' }, p.name),
+      h('div', { class: 'mres-title' }, p.name),
+      h('div', { class: 'mres-pn' }, p.pn),
       first != null ? h('div', { class: 'mres-where' + (w.own.length ? '' : ' alt') }, icon(w.own.length ? 'pin' : 'link'), (w.own.length ? '' : 'Alternatif: ') + locCode(first) + (w.own.length > 1 ? `  +${w.own.length - 1} yer` : ''))
         : h('div', { class: 'mres-where none' }, 'Depoda yeri girilmemiş')));
 }
+const mAreaRow = (a) => h('button', { type: 'button', class: 'mres', onclick: () => openM({ place: a.place }) },
+  h('div', { class: 'thumb area', style: 'width:52px;height:52px' }, icon('box')),
+  h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, a.cell.note), h('div', { class: 'mres-pn' }, 'Karışık bölme'),
+    h('div', { class: 'mres-where' }, icon('pin'), locCode(a.place))));
 function mList() {
   const box = $('#mlist'); if (!box) return;
   if (!mq.trim()) {
     const rec = store.get('recent', []).map((id) => idx.part.get(id)).filter(Boolean);
     box.replaceChildren(...(rec.length ? [h('div', { class: 'mhead' }, icon('clock'), 'Son aramalar'), ...rec.map(mRow)]
-      : [h('div', { class: 'mempty' }, 'PN, parça adı veya model yazın. Örn: 09.01.4980, ana fırça, S8')]));
+      : [h('div', { class: 'mempty' }, 'Parça adı, PN veya model yazın. Örn: ana fırça, saros, 4980')]));
     return;
   }
-  const list = matchParts(mq);
-  box.replaceChildren(...(list.length ? list.slice(0, 40).map(mRow) : [h('div', { class: 'mempty' }, 'Eşleşen parça yok')]),
-    list.length > 40 ? h('div', { class: 'mempty' }, `İlk 40 sonuç gösteriliyor (${list.length}). Aramayı daraltın.`) : null);
+  const areas = matchAreas(mq), list = matchParts(mq);
+  box.replaceChildren(...areas.map(mAreaRow), ...list.slice(0, 40).map(mRow));
+  if (!areas.length && !list.length) box.append(h('div', { class: 'mempty' }, 'Eşleşen parça yok'));
+  if (list.length > 40) box.append(h('div', { class: 'mempty' }, `İlk 40 sonuç gösteriliyor (${list.length}). Aramayı daraltın.`));
 }
-function openMPart(p) {
-  rememberSearch(p);
-  mPart = p.id; mFlown = null;
-  history.pushState({ mpart: p.id }, '');
+function openM(target) {
+  mPart = target; mFlown = null; m3d = false;
+  history.pushState({ mpart: target }, '');
   document.activeElement?.blur();
   renderMobile(); window.scrollTo(0, 0);
 }
-window.addEventListener('popstate', (e) => { if (!mobile) return; mPart = e.state?.mpart ?? null; renderMobile(); });
+function openMPart(p) { rememberSearch(p); openM(p.id); }
+window.addEventListener('popstate', (e) => { if (!mobile) return; mPart = e.state?.mpart ?? null; m3d = false; closeModal(); renderMobile(); });
+
+function holdToToggleEdit(el) {
+  let t = null;
+  const stop = () => clearTimeout(t);
+  el.addEventListener('pointerdown', () => { stop(); t = setTimeout(() => {
+    mEdit = !mEdit; store.set('mEdit', mEdit);
+    navigator.vibrate?.(60);
+    toast(mEdit ? 'Düzenleme araçları açıldı' : 'Düzenleme araçları kapandı');
+    renderMobile();
+  }, 2000); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, stop);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  return el;
+}
 
 function renderMobile() {
   const root = $('#view-mobile');
-  const p = mPart != null ? idx.part.get(mPart) : null;
+  const p = typeof mPart === 'number' ? idx.part.get(mPart) : null;
+  const areaPlace = mPart?.place != null && idx.place.has(mPart.place) ? mPart.place : null;
+  const area = areaPlace != null ? idx.cell.get(idx.place.get(areaPlace).cell_id) : null;
+  const open = p || area;
+  const wide = window.innerWidth > 760;
   const top = h('div', { class: 'mtop' },
-    p ? h('button', { type: 'button', class: 'btn ghost mback', onclick: () => history.back() }, h('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>' }), 'Geri')
-      : h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'TD'), h('span', { class: 'brand-name' }, 'TeknikDepo')),
+    open ? h('button', { type: 'button', class: 'btn ghost mback', onclick: () => history.back() }, icon('left'), 'Geri')
+      : holdToToggleEdit(h('div', { class: 'brand hold' }, h('span', { class: 'logo' }, 'TD'), h('span', { class: 'brand-name' }, 'TeknikDepo'))),
     h('span', { class: 'grow' }),
-    h('button', { type: 'button', class: 'btn ghost small', onclick: () => setUi(false) }, 'Tam görünüm'));
-  if (!p) {
-    const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'PN veya parça adı', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+    mEdit || wide ? btn('Tam görünüm', () => setUi(false), 'ghost small') : null);
+  if (!open) {
+    const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'Parça ara', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
     const clr = h('button', { type: 'button', class: 'mclear', 'aria-label': 'Temizle', hidden: !mq, onclick: () => { mq = ''; inp.value = ''; clr.hidden = true; mList(); inp.focus(); } }, icon('x'));
     inp.addEventListener('input', () => { mq = inp.value; clr.hidden = !mq; mList(); });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const m = matchParts(mq); if (m.length === 1) openMPart(m[0]); else inp.blur(); } });
@@ -1468,23 +1625,29 @@ function renderMobile() {
     mList();
     return;
   }
-  const w = whereIs(p.id);
-  const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null))
+  const w = p ? whereIs(p.id) : { own: [areaPlace], alt: [] };
+  const actions = (id) => (mEdit && p ? h('div', { class: 'mloc-actions' },
+    btn('Yerini değiştir', () => mMove(p, id), 'primary', 'move'),
+    btn('Buradan çıkar', () => confirm(`${p.pn} buradan çıkarılsın mı?`) && api('DELETE', `/api/places/${id}/parts/${p.id}`).then(load), '')) : null);
+  const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null, actions(id)))
     : w.alt.length ? w.alt.slice(0, 3).map((a) => locCard(a.place, `Bu parça depoda yok. Yerine geçen: ${a.part.pn}`))
     : [h('div', { class: 'mempty' }, 'Bu parçanın depoda yeri girilmemiş.')];
   const hits = new Set(w.own.length ? w.own : w.alt.map((a) => a.place));
-  const has3d = hits.size > 0;
-  if (has3d && !room3dHost) room3dHost = h('div', { class: 'room3d' });
+  if (m3d && !room3dHost) room3dHost = h('div', { class: 'room3d' });
+  const inside = area ? partsAt(areaPlace) : [];
   root.replaceChildren(top,
-    h('div', { class: 'mpart' }, thumb(p, 76), h('div', {}, h('div', { class: 'pn big' }, p.pn), h('div', { class: 'mres-name' }, p.name), p.category ? h('div', { class: 'mcat' }, p.category) : null)),
-    ...cards,
-    has3d ? h('div', { class: 'm3d' }, h('div', { class: 'mhead' }, icon('cube'), 'Odada yeri'), h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost) : null);
-  if (!has3d) return;
+    h('div', { class: 'mpart' }, p ? thumb(p, 76) : null, h('div', {}, h('div', { class: 'mname' }, p ? p.name : area.note), h('div', { class: 'mpn' }, p ? p.pn : 'Karışık bölme'))),
+    ...cards);
+  if (mEdit && p) root.append(btn(w.own.length ? 'Başka yere de ekle' : 'Yer ver', () => mAdd(p), 'mbig', 'plus'));
+  if (inside.length) root.append(h('div', { class: 'mhead' }, `Buraya yazılmış parçalar (${inside.length})`), h('div', { class: 'mlist' }, inside.map(mRow)));
+  if (!hits.size) return;
+  if (!m3d) { root.append(btn('3B’de göster', () => { m3d = true; mFlown = null; renderMobile(); }, 'mbig', 'cube')); return; }
+  root.append(h('div', { class: 'm3d' }, h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost));
   const focus = roomOfPlace([...hits][0]);
   const start = () => {
     const data = { ...scene3d(), focus: focus ?? roomId, hits };
     window.Room3D.mount(room3dHost, data, { onPick: (placeId) => { if (placeId) toast(`${locCode(placeId)} · ${partsAt(placeId).length} parça`); } });
-    if (mFlown !== p.id) { mFlown = p.id; window.Room3D.setHits(hits, { fly: true }); }
+    if (mFlown !== mPart) { mFlown = mPart; window.Room3D.setHits(hits, { fly: true }); room3dHost.scrollIntoView({ behavior: 'smooth', block: 'end' }); }
   };
   if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
 }
@@ -1493,37 +1656,55 @@ function renderMobile() {
 function applyTheme(t) {
   t = t === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = t; store.set('theme', t);
-  const b = $('#themeBtn');
-  b.replaceChildren(icon(t === 'dark' ? 'sun' : 'moon'));
-  b.title = t === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç';
-  b.setAttribute('aria-label', b.title);
   window.Room3D?.setTheme?.(t);
 }
-$('#themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 applyTheme(store.get('theme', 'dark'));
+
+// ---------- menü ----------
+function closeMenu() { $('#menu').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false'); }
+function openMenu() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const item = (label, ic, fn) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); fn(); } }, icon(ic), label);
+  $('#menu').replaceChildren(
+    item('Parça listesi', 'layers', () => { if (found) clearSearch(); switchView('parts'); }),
+    item('Depoları yönet', 'gear', editRooms),
+    item('Yedek indir', 'download', () => h('a', { href: '/api/backup', download: '' }).click()),
+    item(dark ? 'Açık tema' : 'Koyu tema', dark ? 'sun' : 'moon', () => applyTheme(dark ? 'light' : 'dark')),
+    item('Telefon görünümü', 'phone', () => setUi(true)));
+  $('#menu').hidden = false; $('#menuBtn').setAttribute('aria-expanded', 'true');
+}
 
 // ---------- olaylar ----------
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.view) switchView(b.dataset.view); });
-$('#editMode').addEventListener('change', (e) => { editMode = e.target.checked; document.body.classList.toggle('edit-on', editMode); selRoom = null; render(); });
-$('#search').addEventListener('input', (e) => { query = e.target.value; renderResults(); if (view === 'parts' && query.trim()) switchView('depo'); else refreshSearch(false); });
-$('#search').addEventListener('focus', renderResults);
+$('#menuBtn').addEventListener('click', () => ($('#menu').hidden ? openMenu() : closeMenu()));
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.top-actions')) closeMenu(); });
+$('#search').addEventListener('input', (e) => { query = e.target.value; if (!query.trim() && found) clearSearch(); renderResults(); });
+$('#search').addEventListener('focus', (e) => { e.target.select(); renderResults(); });
 $('#search').addEventListener('click', () => { if ($('#results').hidden) renderResults(); });
 $('#search').addEventListener('blur', () => setTimeout(() => ($('#results').hidden = true), 150));
 $('#search').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    $('#results').hidden = true;
-    const m = matchParts(query), n = norm(query);
-    rememberSearch(m.find((p) => p._pn === n || p._al.includes(n)) || (m.length === 1 ? m[0] : null));
-    refreshSearch(true);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    resSel = Math.max(0, Math.min(resItems.length - 1, resSel + (e.key === 'ArrowDown' ? 1 : -1)));
+    markResult();
   }
-  if (e.key === 'Escape') { e.target.value = ''; query = ''; $('#results').hidden = true; refreshSearch(false); }
+  if (e.key === 'Enter') { e.preventDefault(); if ($('#results').hidden) renderResults(); resItems[resSel]?.(); }
+  if (e.key === 'Escape') { e.stopPropagation(); clearSearch(); e.target.blur(); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#search').focus(); }
-  if (e.key === 'Escape' && isOpen()) closeModal();
-  else if (e.key === 'Escape' && picking) stopPick();
+  if (e.key !== 'Escape') return;
+  if (!$('#menu').hidden) closeMenu();
+  else if (isOpen()) closeModal();
+  else if (picking) stopPick();
+  else if (found && !editPlan) clearSearch();
 });
 $('#modal').addEventListener('mousedown', (e) => e.target.id === 'modal' && closeModal());
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (!mobile && view === 'depo' && !dragging && idx.rack) renderDepo(); }, 150);
+});
 // Sunucu hataları zaten ekranda gösterildi; konsolu kirletmesin
 window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.shown) e.preventDefault(); });
 
@@ -1541,5 +1722,4 @@ setInterval(async () => {
 document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
 for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view;
 document.body.classList.toggle('mobile', mobile); $('#view-mobile').hidden = !mobile;
-$('#sadeBtn').addEventListener('click', () => setUi(true));
 load();

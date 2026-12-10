@@ -116,10 +116,11 @@ function build(data) {
         let x0, w, y0, hgt;
         if (cell.zone === 'grid') { x0 = colLeft(cell.c); w = rk.col_w[cell.c]; y0 = rowBottom(cell.r); hgt = rk.row_h[cell.r] - 2; }
         else if (cell.zone === 'top') { x0 = -W / 2; w = W; y0 = LEG + H; hgt = TOP; }
+        else if (cell.zone === 'row') { x0 = -W / 2; w = W; y0 = rowBottom(cell.r); hgt = rk.row_h[cell.r] - 2; }
         else { x0 = -W / 2; w = W; y0 = 0; hgt = LEG - 3; }
         buildCell(g, cell, x0, w, y0, hgt, D);
         // göz etiketi (ön yüzde, sol üst)
-        if (cell.zone === 'grid') {
+        if (cell.zone === 'grid' || cell.zone === 'row') {
           const lb = plateLabel(cell.code, Math.min(7, rk.row_h[cell.r] * 0.2));
           const bb = new THREE.Box3().setFromObject(lb); const lw = bb.max.x - bb.min.x;
           lb.position.set(x0 + 2 + lw / 2, y0 + hgt - Math.min(7, rk.row_h[cell.r] * 0.2) / 2 - 1, D / 2 + 1.2);
@@ -210,15 +211,19 @@ function regPlace(id, mesh) {
 function buildCell(g, cell, x0, w, y0, hgt, D) {
   const inner = w - 4, cx = x0 + w / 2;
   const places = cell.places;
-  if (cell.kind === 'open') {
+  if (cell.kind === 'open' || cell.kind === 'mixed') {
     const pl = places[0]; if (!pl) return;
     const pad = box(inner, 0.8, D - 6, mat('pad', C.pad)); pad.position.set(cx, y0 + 0.4, 0);
     pad.userData = { place: pl.id, cell: cell.id, code: pl.code, n: pl.n }; regPlace(pl.id, pad); g.add(pad);
-    const n = Math.min(pl.n, Math.max(1, Math.floor(inner / 16)));
+    // karışık bölme boydan boya büyük kutularla dolu görünür ve aranınca hepsi turuncu yanar
+    const mixed = cell.kind === 'mixed';
+    const s = mixed ? Math.min(26, hgt * 0.7) : Math.min(14, hgt * 0.45), hk = mixed ? 0.9 : 0.7;
+    const fits = Math.max(1, Math.floor((inner - 6) / (s + 3)));
+    const n = mixed ? fits : Math.min(pl.n, Math.max(1, Math.floor(inner / 16)));
     for (let i = 0; i < n; i++) {
-      const s = Math.min(14, hgt * 0.45);
-      const b = box(s, s * 0.7, s, mat('item', C.item)); b.position.set(x0 + 6 + s / 2 + i * (s + 3), y0 + s * 0.35 + 0.8, D / 2 - 6 - s / 2);
-      b.userData = pad.userData; g.add(b); st.pickables.push(b);
+      const b = box(s, s * hk, s, mat('item', C.item)); b.position.set(x0 + 6 + s / 2 + i * (s + 3), y0 + s * hk / 2 + 0.8, D / 2 - 6 - s / 2);
+      b.userData = { ...pad.userData }; g.add(b);
+      if (mixed) regPlace(pl.id, b); else st.pickables.push(b);
     }
     return;
   }
@@ -264,7 +269,7 @@ function roomOf(o) {
 }
 function ghostOf(m, sprite) {
   let g = st.ghostCache.get(m.uuid);
-  if (!g) { g = m.clone(); g.transparent = true; g.opacity = Math.min(m.opacity ?? 1, sprite ? 0.1 : 0.13); g.depthWrite = false; st.ghostCache.set(m.uuid, g); }
+  if (!g) { g = m.clone(); g.transparent = true; g.opacity = Math.min(m.opacity ?? 1, sprite ? 0.06 : 0.07); g.depthWrite = false; st.ghostCache.set(m.uuid, g); }
   return g;
 }
 
@@ -314,8 +319,10 @@ function setHits(hits, opt = {}) {
 
 // Kamerayı bir göze/çekmeceye, ait olduğu rafın önünden (hafif yukarıdan ve yandan) bakacak şekilde götür
 function flyToPlace(id) {
-  const m = st.places.get(id)?.[0]; if (!m) return;
-  const target = new THREE.Vector3(); m.getWorldPosition(target);
+  const meshes = st.places.get(id), m = meshes?.[0]; if (!m) return;
+  const bb = new THREE.Box3(); for (const x of meshes) bb.expandByObject(x);
+  const target = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+  const wide = Math.max(size.x, size.z); // boydan boya sıra ise daha uzaktan bak
   const g = ownerGroup(m);
   const front = new THREE.Vector3(0, 0, 1);
   if (g) { g.getWorldDirection(front); front.y = 0; front.normalize(); }
@@ -323,8 +330,8 @@ function flyToPlace(id) {
   const dir = front.clone().add(new THREE.Vector3(0, 0.45, 0)).addScaledVector(side, 0.25).normalize();
   // dar (dikey telefon) ekranda biraz daha geniş bak ki raf sığsın
   const a = (st.host.clientWidth || 800) / (st.host.clientHeight || 500), k = Math.max(1, 0.85 / a);
-  const dist = st.cam.isOrthographicCamera ? 900 : 270 * k;
-  flyTo({ target, pos: target.clone().addScaledVector(dir, dist), frustum: 115 * k });
+  const dist = st.cam.isOrthographicCamera ? 900 : Math.max(270, wide * 2) * k;
+  flyTo({ target, pos: target.clone().addScaledVector(dir, dist), frustum: Math.max(115, wide * 0.75) * k });
 }
 
 function viewFor(b) {
@@ -444,6 +451,7 @@ function updateFades() {
       const roomSide = f.n.x * (f.rc.x - f.c.x) + f.n.z * (f.rc.z - f.c.z);
       if (camSide * roomSide < 0) target = Math.min(f.base, 0.1);
     }
+    if (st.hits?.size) target = Math.min(target, 0.14); // aranan yer gösterilirken ara duvarlar görüşü kapatmasın
     if (Math.abs(f.cur - target) < 0.005) continue;
     f.cur += (target - f.cur) * 0.18;
     f.m.material.opacity = f.cur;

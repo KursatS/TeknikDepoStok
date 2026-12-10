@@ -14,27 +14,21 @@
   <div class="brand"><span class="logo" aria-hidden="true">TD</span><span class="brand-name">TeknikDepo</span></div>
   <div class="searchbox">
     <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
-    <input id="search" type="search" placeholder="PN, parça adı, model veya teknisyen PN’i ara" autocomplete="off" spellcheck="false">
-    <kbd>/</kbd>
+    <input id="search" type="search" placeholder="Parça adı, PN veya model ara" autocomplete="off" spellcheck="false">
+    <button id="camBtn" class="cambtn" type="button" title="Kamerayla parça tanı" aria-label="Kamerayla parça tanı">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+    </button>
     <div id="results" class="results" hidden></div>
   </div>
   <nav id="tabs" class="seg" aria-label="Görünüm">
     <button type="button" data-view="depo">Raflar</button>
     <button type="button" data-view="room">Oda</button>
-    <button type="button" data-view="parts">Parçalar</button>
   </nav>
   <div class="top-actions">
-    <button id="camBtn" class="btn" type="button" title="Kamerayla parça tanı">
-      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>Parça tanı
+    <button id="menuBtn" class="btn icon ghost" type="button" title="Menü" aria-label="Menü" aria-haspopup="menu" aria-expanded="false">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span>
     </button>
-    <label class="switch" title="Raf, göz ve oda düzenini değiştir"><input type="checkbox" id="editMode"><span class="track"></span><span>Düzenle</span></label>
-    <button id="sadeBtn" class="btn icon ghost" type="button" title="Sade (telefon) görünümü" aria-label="Sade (telefon) görünümü">
-      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></span>
-    </button>
-    <button id="themeBtn" class="btn icon ghost" type="button" title="Tema"></button>
-    <a class="btn icon ghost" href="/api/backup" title="Veritabanı yedeğini indir">
-      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
-    </a>
+    <div id="menu" class="menu" role="menu" hidden></div>
   </div>
 </header>
 
@@ -44,6 +38,7 @@
   <section id="view-parts" hidden></section>
   <section id="view-mobile" hidden></section>
 </main>
+<aside id="answer" class="answer" aria-label="Aranan parçanın yeri" hidden></aside>
 
 <div id="modal" class="modal" hidden><div class="panel" id="panel"></div></div>
 <div id="toast" class="toast" hidden></div>
