@@ -325,6 +325,34 @@ if (!q(`SELECT 1 FROM meta WHERE key = 'v3_migrated'`).get()) {
   });
 }
 
+// ---- Türkçe parça adları ----
+// Katalogdaki Türkçe adlar makine çevirisiydi; İngilizce addan depo diliyle yeniden üretilir.
+// Eski ad name_orig'de saklanır, elle yazılmış adlara dokunulmaz. Sözlük değişince açılışta yeniden uygulanır.
+addCol('parts', 'name_orig', "TEXT NOT NULL DEFAULT ''");
+addCol('parts', 'name_auto', "TEXT NOT NULL DEFAULT ''");
+const ceviri = require('./tools/ceviri');
+function applyNames() {
+  const upd = q(`UPDATE parts SET name = ?, name_orig = ?, name_auto = ? WHERE id = ?`);
+  let n = 0;
+  for (const p of q(`SELECT id, name, name_en, name_orig, name_auto FROM parts WHERE name_en <> ''`).all()) {
+    // katalog adları "Kod-Açıklama-Bölge" biçiminde; tiresi kaldırılmış ad elle yazılmıştır (bozuk eski çeviriler hariç)
+    const byHand = p.name_auto ? p.name !== p.name_auto
+      : p.name !== '' && p.name_en.includes('-') && !/[-–]/.test(p.name) && !ceviri.isBroken(p.name) && !/anakara/i.test(p.name);
+    if (byHand) continue;
+    const orig = p.name_auto ? p.name_orig : p.name;
+    const name = ceviri.translate(p.name_en) || ceviri.fix(orig) || p.name_en;
+    if (name === p.name && name === p.name_auto) continue;
+    upd.run(name, orig, name, p.id);
+    n++;
+  }
+  q(`INSERT OR REPLACE INTO meta (key, value) VALUES ('ad_surum', ?)`).run(ceviri.VERSION);
+  return n;
+}
+if (q(`SELECT value FROM meta WHERE key = 'ad_surum'`).get()?.value !== ceviri.VERSION) {
+  const n = tx(applyNames);
+  if (n) console.log(`${n} parça adı güncellendi.`);
+}
+
 // ---- Alternatif PN grupları ----
 // Katalogda her parçanın "alternatifleri" İngilizce parça adı olarak yazılı; adlar PN'lere eşlenip birbirine bağlı parçalar gruplanır.
 // Elle eklenen alternatif PN katalogdaki başka bir parçaysa o da aynı gruba girer.
@@ -373,7 +401,7 @@ route('GET', '/api/state', () => ({
   cells: q(`SELECT * FROM cells ORDER BY rack_id, zone, c, r`).all().map((c) => ({ ...c, layout: parseLayout(c.layout) })),
   places: q(`SELECT * FROM places`).all(),
   placeParts: q(`SELECT * FROM place_parts`).all(),
-  parts: q(`SELECT id, pn, name, models, note, category, json_extract(images, '$[0]') AS img FROM parts ORDER BY pn`).all(),
+  parts: q(`SELECT id, pn, name, name_en AS en, models, note, category, json_extract(images, '$[0]') AS img FROM parts ORDER BY pn`).all(),
   aliases: q(`SELECT * FROM part_aliases ORDER BY alias`).all(),
   groups: altGroups(),
   roomItems: q(`SELECT * FROM room_items ORDER BY id`).all(),
@@ -570,6 +598,24 @@ route('DELETE', '/api/aliases/:id', ({ params }) => {
   return { ok: true };
 });
 
+// --- Rafta olmayan PN için raftaki muhtemel karşılıklar ---
+const benzer = require('./tools/benzer');
+let similarCache = null;
+function similarIndex() {
+  if (similarCache?.v !== version) similarCache = { v: version, index: benzer.buildIndex(q(`SELECT id, name_en, machine_codes, images, info FROM parts`).all()) };
+  return similarCache.index;
+}
+function sameImage(a, b) {
+  const fa = catalog.resolveImage(a), fb = catalog.resolveImage(b);
+  try { return !!fa && !!fb && fs.statSync(fa).size === fs.statSync(fb).size && fs.readFileSync(fa).equals(fs.readFileSync(fb)); } catch { return false; }
+}
+route('GET', '/api/parts/:id/similar', ({ params }) => {
+  const id = Number(params.id);
+  const group = new Set(altGroups().find((g) => g.includes(id)) || [id]); // zaten bağlı olanlar öneri değil, kesin sonuç
+  const shelf = q(`SELECT DISTINCT part_id AS id FROM place_parts`).all().map((r) => r.id).filter((x) => !group.has(x));
+  return benzer.similar(similarIndex(), id, shelf, { sameImage });
+});
+
 // --- Parça kataloğu ---
 route('GET', '/api/parts/:id/detail', ({ params }) => {
   const p = q(`SELECT * FROM parts WHERE id = ?`).get(params.id);
@@ -646,6 +692,7 @@ route('POST', '/api/catalog/import', () => {
       if (ex) { upd.run(ex.name || str(m.title_tr), ...vals, ex.id); updated++; }
       else { ins.run(pn, str(m.title_tr), ...vals); added++; }
     }
+    applyNames();
     groupsCache = null;
     camera.partMap = null; // kamera indeksinin PN eşlemesi yenilensin
     return { added, updated, skipped, machines: data.machines.length };

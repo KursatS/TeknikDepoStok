@@ -17,6 +17,19 @@ Kapatmak için açılan siyah pencereyi kapatın. Siyah pencerede diğer bilgisa
 - **⋯ menüsü:** parça listesi, depoları yönet, yedek indir, açık/koyu tema, telefon görünümü.
 - **Düzenleme:** düğme düzenlenecek şeyin üstündedir. Bir rafın **Düzenle** düğmesi yalnız o rafı, Oda ekranındaki **Düzenle** yalnız oda yerleşimini açar; işiniz bitince **Bitti**.
 
+## Tezgâhta: teknisyen geldiğinde
+
+- **Cihazın modeliyle bakmak:** aramaya modeli yazın (`Q-Revo S`) ve model satırına tıklayın (Enter). O modelin raftaki bütün parçaları resimleriyle listelenir, çekmeceleri turuncu yanar. Üstteki kategori düğmeleriyle veya **İçinde ara** kutusuyla (fırça, sensör…) daraltın; teknisyenin elindeki parçayı resimden seçin.
+- **Teknisyen yanlış PN girdiyse:** söylediği PN'i aramaya yazın.
+  - Katalogda eşi biliniyorsa doğrudan *"rafta yok, bizdeki karşılığı şu"* çıkar; **Kopyala** ile doğru PN'i ERP'ye yapıştırın.
+  - Bilinmiyorsa raftaki benzer parçalar resimleriyle ve neden benzediği (aynı ad, aynı cihaz, renk farkı…) yazılarak önerilir. Doğrusunu bulunca **Bu, aynı parça** deyin; bir daha sormaz. Yanlış eşleştirdiyseniz **kaldır** ile geri alınır. (Telefonda eşleştirme düğmesi yalnız düzenleme modunda görünür.)
+
+Öneriler tahmindir: kaydetmeden önce resmi ve cihazı karşılaştırın.
+
+## Parça adları
+
+Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça dişli kutusu (siyah) · Pearl · Global` (parça · cihaz kod adı · bölge; "Çin" = Mainland). Çeviri sözlükleri `tools/sozluk-adlar.txt` (tam ad) ve `tools/sozluk-kelimeler.txt` (kelime) dosyalarındadır; bir karşılığı düzeltip programı yeniden başlatınca o addaki bütün parçalar güncellenir. Elle değiştirdiğiniz adlara dokunulmaz. Eski adlar veritabanında saklanır; İngilizce adla arama da çalışır.
+
 ## Depo düzeni
 
 - **Depolar (odalar):** "Teknik Servis Deposu", "Yan depo", "Arka depo"… **⋯ → Depoları yönet** ile depo eklenir, adı değiştirilir, sıralanır veya silinir. Listede en üstteki depo **ana depodur**: bir parça hem ana depoda hem başka depoda varsa aramada önce ana depodaki yeri gösterilir.
@@ -34,7 +47,7 @@ Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar 
 
 **Parça listesi** (⋯ menüsünde) depoda yeri olan parçalarla açılır; üstteki seçimden bütün katalog veya **aranan ama yeri girilmemiş** parçalar gösterilir. Bu sonuncusu en çok arananlar üstte olacak şekilde sıralanır; **Yer ver** ile hemen yer atanır. Sayaç tüm bilgisayarlarda ortaktır.
 
-Adı "Global" veya "Turkey" ile biten parçalar sonuçlarda önce gelir.
+Adı "Global" veya "Türkiye" ile biten parçalar sonuçlarda önce gelir.
 
 **Oda** görünümünde depo 3B (izometrik) veya plan olarak görülür. Planda (**Düzenle**'ye basınca) raflar, duvar, kapı, pencere, masa ve yazı yerleştirilir. Seçilen nesne kenar/köşe tutamaçlarından boyutlandırılır, üstteki yuvarlak düğmeden istenen açıya döndürülür (Shift ile serbest açı).
 

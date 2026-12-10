@@ -68,7 +68,7 @@ const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { c
 let S = { rooms: [], racks: [], cells: [], places: [], placeParts: [], parts: [], aliases: [], groups: [], roomItems: [], pnFormat: [2, 2, 4], v: 0 };
 let view = store.get('view', 'depo'), query = '';
 let editRackId = null, editPlan = false; // düzenleme yalnızca düğmesine basılan rafta / planda açılır
-let found = null; // aramada seçilen: { part: id } veya karışık bölme için { place: id }
+let found = null; // aramada seçilen: { part: id }, { place: id } (karışık bölme) veya { model, cat, text }
 let roomId = store.get('room', null); // ekranda gösterilen depo (oda)
 let idx = {};
 let reopen = null; // açık paneli veri yenilenince yeniden çizen fonksiyon
@@ -100,17 +100,19 @@ async function load() {
   for (const p of S.parts) {
     p._pn = norm(p.pn); p._nm = norm(p.name); p._md = norm(p.models);
     p._al = (idx.aliasesOf.get(p.id) || []).map((a) => norm(a.alias));
-    p._hay = [p._pn, p._nm, p._md, ...p._al].join(' ');
+    p._hay = [p._pn, p._nm, norm(p.en), p._md, ...p._al].join(' '); // İngilizce adla da bulunur: "main brush"
     p._rg = REGION.test(p.name) ? 0 : 1; // Turkey / Global sürümler önce
     p._mk = new Set();
     for (const raw of String(p.models || '').split(',')) {
       const label = modelLabel(raw); if (!label) continue;
-      const k = label.toLowerCase().replace(/\s+/g, ''); // "A30CE" = "A30 CE"
+      const k = modelKey(label); if (!k) continue; // "A30CE" = "A30 CE", "Q-Revo S" = "QRevo S"
       p._mk.add(k); if (!models.has(k)) models.set(k, { label, n: 0 });
     }
     for (const k of p._mk) models.get(k).n++;
   }
   idx.models = [...models].sort((a, b) => a[1].label.localeCompare(b[1].label, 'en', { numeric: true, sensitivity: 'base' }));
+  idx.modelName = new Map(idx.models.map(([k, m]) => [k, m.label]));
+  idx.shelfCache = new Map();
   render();
   renderAnswer();
   if (reopen && isOpen()) reopen();
@@ -185,18 +187,21 @@ const pnTail = (pn) => pn.split('.').pop();
 
 // ---------- arama (PN, ad, model, alternatif PN) ----------
 function matchParts(qs) {
-  const toks = String(qs || '').split(/\s+/).map(norm).filter(Boolean);
+  let toks = String(qs || '').split(/\s+/).map(norm).filter(Boolean);
   if (!toks.length) return [];
   const n = norm(qs);
   const hasPlace = (p) => groupOf(p.id).some((id) => placesOfPart(id).length);
   // sıra: tam PN eşleşmesi > PN başı > Turkey/Global sürüm > depoda yeri olan
   const score = (p) => (p._pn === n || p._al.includes(n) ? 0 : p._pn.startsWith(n) ? 1 : p._al.some((a) => a.startsWith(n)) ? 2 : 3) * 4 + p._rg * 2 + (hasPlace(p) ? 0 : 1);
-  return S.parts.filter((p) => toks.every((t) => p._hay.includes(t)))
-    .map((p) => [score(p), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
+  const pm = parseModelQuery(qs);
+  if (pm) toks = pm.rest; // model adı harf harf değil, bütün olarak aranır ("S" her şeye uymasın)
+  return S.parts.filter((p) => (!pm || p._mk.has(pm.key)) && toks.every((t) => p._hay.includes(t)))
+    .map((p) => [score(p) + (pm && !hasPlace(p) ? 100 : 0), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
 }
 // Ekranda yanan yerler: yalnızca aramada seçilen parçanın (yoksa alternatifinin) yerleri
 function hitLocs() {
   if (!found) return new Set();
+  if (found.model) return new Set(modelList(found).flatMap((p) => placesOfPart(p.id)));
   if (found.place != null) return new Set(idx.place.has(found.place) ? [found.place] : []);
   const w = whereIs(found.part);
   return new Set(w.own.length ? w.own : w.alt.map((a) => a.place));
@@ -227,11 +232,16 @@ function markResult() {
   els.forEach((el, i) => el.classList.toggle('sel', i === resSel));
   els[resSel]?.scrollIntoView({ block: 'nearest' });
 }
+const modelRow = (m) => h('div', { class: 'res model', onmousedown: (e) => { e.preventDefault(); gotoModel(m.key, m.text); } },
+  h('div', { class: 'thumb area' }, icon('layers')),
+  h('div', { class: 'res-main' },
+    h('div', { class: 'res-top' }, h('span', { class: 'pn' }, m.label + (m.text ? ` · "${m.text}"` : '')), h('span', { class: 'res-name' }, 'modelin parçaları')),
+    h('div', { class: 'res-where' }, icon('pin'), `Rafta ${m.n} parça, resimleriyle göster`)));
 function renderResults() {
   const box = $('#results');
   resSel = 0; resItems = [];
   // kutu boşken (veya seçilmiş parçanın PN'i duruyorken): bu bilgisayardaki son aramalar
-  const chosen = found?.part != null && query === idx.part.get(found.part)?.pn;
+  const chosen = (found?.part != null && query === idx.part.get(found.part)?.pn) || (found?.model && query === idx.modelName.get(found.model));
   if (!query.trim() || chosen) {
     const rec = store.get('recent', []).map((id) => idx.part.get(id)).filter(Boolean);
     if (!rec.length || document.activeElement !== $('#search')) { box.hidden = true; return; }
@@ -240,9 +250,9 @@ function renderResults() {
       h('button', { type: 'button', class: 'linkbtn', onmousedown: (e) => { e.preventDefault(); store.set('recent', []); box.hidden = true; } }, 'Temizle')),
     ...rec.map((p) => resRow(p)));
   } else {
-    const areas = matchAreas(query).slice(0, 4), list = matchParts(query).slice(0, 12);
-    resItems = [...areas.map((a) => () => gotoArea(a.place)), ...list.map((p) => () => gotoPart(p))];
-    box.replaceChildren(...(resItems.length ? [...areas.map(areaRow), ...list.map((p) => resRow(p, query))] : [h('div', { class: 'res empty' }, 'Eşleşen parça yok')]));
+    const models = modelSuggestions(query), areas = matchAreas(query).slice(0, 4), list = matchParts(query).slice(0, 12);
+    resItems = [...models.map((m) => () => gotoModel(m.key, m.text)), ...areas.map((a) => () => gotoArea(a.place)), ...list.map((p) => () => gotoPart(p))];
+    box.replaceChildren(...(resItems.length ? [...models.map(modelRow), ...areas.map(areaRow), ...list.map((p) => resRow(p, query))] : [h('div', { class: 'res empty' }, 'Eşleşen parça yok')]));
   }
   box.hidden = false;
   markResult();
@@ -276,6 +286,10 @@ function gotoPart(p) {
   rememberSearch(p);
   $('#search').value = query = p.pn;
   showFound({ part: p.id });
+}
+function gotoModel(key, text = '') {
+  $('#search').value = query = idx.modelName.get(key);
+  showFound({ model: key, cat: '', text });
 }
 function gotoArea(placeId) {
   $('#search').value = query = idx.cell.get(idx.place.get(placeId)?.cell_id)?.note || '';
@@ -321,23 +335,39 @@ function renderAnswer() {
   const box = $('#answer');
   const p = found?.part != null ? idx.part.get(found.part) : null;
   const area = found?.place != null ? idx.cell.get(idx.place.get(found.place)?.cell_id) : null;
-  const show = !mobile && (p || area);
+  const model = found?.model && idx.modelName.has(found.model) ? found : null;
+  const show = !mobile && (p || area || model);
   document.body.classList.toggle('has-answer', !!show);
   box.hidden = !show;
   if (!show) return;
+  const close = btn('', clearSearch, 'icon ghost', 'x', 'Kapat (Esc)');
+  if (model) {
+    box.replaceChildren(
+      h('div', { class: 'answer-h' }, h('div', { class: 'grow' }, h('div', { class: 'answer-name big' }, idx.modelName.get(model.model)), h('div', { class: 'answer-pn' }, `Rafta ${shelfForModel(model.model).length} parça · raflarda turuncu yanıyor`)), close),
+      h('div', { class: 'mloc-actions top' }, btn('3B’de göster', () => show3d(null), 'small', 'cube')),
+      modelView(model, {
+        onOpen: (part) => { const back = { ...model }; gotoPart(part); found.back = back; renderAnswer(); },
+        onChange: () => { refreshSearch(false); if (view === 'depo') renderDepo(); else if (view === 'room') renderRoom(); },
+      }));
+    return;
+  }
   const w = p ? whereIs(p.id) : { own: [found.place], alt: [] };
   const actions = (id) => h('div', { class: 'mloc-actions' },
     btn('3B’de göster', () => show3d(id), '', 'cube'),
     btn('Rafta göster', () => { focusOn(id); if (view !== 'depo') switchView('depo'); else render(); refreshSearch(true); }, '', 'pin'),
     btn('İçindekiler', () => showPlace(id), 'ghost'));
-  const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null, actions(id)))
-    : w.alt.slice(0, 3).map((a) => locCard(a.place, `Bu parça depoda yok. Yerine geçen: ${a.part.pn}`, actions(a.place)));
-  box.replaceChildren(
+  const body = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null, actions(id)))
+    : w.alt.length ? oursBlock(p, w, { actions, canEdit: true })
+    : [...suggestBlock(p, { onShow: gotoPart, canEdit: true, rerender: renderAnswer }), btn('Bu parçaya raf yeri ver', () => addPartTo(p, () => gotoPart(p)), 'small', 'plus')];
+  const back = found.back;
+  box.replaceChildren(...[
+    back ? h('button', { type: 'button', class: 'linkbtn backlink', onclick: () => { $('#search').value = query = idx.modelName.get(back.model); showFound(back); } }, `← ${idx.modelName.get(back.model)} parçaları`) : null,
     h('div', { class: 'answer-h' }, p ? thumb(p, 56) : null,
       h('div', { class: 'grow' }, h('div', { class: 'answer-name' }, p ? p.name : area.note), h('div', { class: 'answer-pn' }, p ? p.pn : 'Karışık bölme')),
-      btn('', clearSearch, 'icon ghost', 'x', 'Kapat (Esc)')),
-    ...(cards.length ? cards : [h('div', { class: 'empty' }, 'Bu parçanın depoda yeri girilmemiş.'), btn('Yer ver', () => addPartTo(p, () => gotoPart(p)), 'primary', 'plus')]),
-    p ? btn('Parça bilgisi', () => showPart(p.id), 'ghost small') : '');
+      close),
+    ...body,
+    p ? btn('Parça bilgisi', () => showPart(p.id), 'ghost small') : null,
+  ].filter(Boolean));
 }
 
 // ---------- görünümler ----------
@@ -900,7 +930,7 @@ document.addEventListener('keydown', (e) => {
 let flyNext = null; // "3B'de göster" ile gelindiyse kameranın gideceği yer
 function show3d(placeId) {
   roomMode = '3d'; store.set('roomMode', '3d');
-  focusOn(placeId); flyNext = placeId;
+  focusOn(placeId ?? [...hitLocs()][0]); flyNext = placeId;
   if (view !== 'room') switchView('room'); else renderRoom();
 }
 function renderRoom() {
@@ -1561,12 +1591,16 @@ function mRow(p) {
       h('div', { class: 'mres-title' }, p.name),
       h('div', { class: 'mres-pn' }, p.pn),
       first != null ? h('div', { class: 'mres-where' + (w.own.length ? '' : ' alt') }, icon(w.own.length ? 'pin' : 'link'), (w.own.length ? '' : 'Alternatif: ') + locCode(first) + (w.own.length > 1 ? `  +${w.own.length - 1} yer` : ''))
-        : h('div', { class: 'mres-where none' }, 'Depoda yeri girilmemiş')));
+        : h('div', { class: 'mres-where none' }, 'Rafta yok · dokunup benzerine bakın')));
 }
 const mAreaRow = (a) => h('button', { type: 'button', class: 'mres', onclick: () => openM({ place: a.place }) },
   h('div', { class: 'thumb area', style: 'width:52px;height:52px' }, icon('box')),
   h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, a.cell.note), h('div', { class: 'mres-pn' }, 'Karışık bölme'),
     h('div', { class: 'mres-where' }, icon('pin'), locCode(a.place))));
+const mModelRow = (m) => h('button', { type: 'button', class: 'mres model', onclick: () => openM({ model: m.key, cat: '', text: m.text }) },
+  h('div', { class: 'thumb area', style: 'width:52px;height:52px' }, icon('layers')),
+  h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, m.label + (m.text ? ` · "${m.text}"` : '')), h('div', { class: 'mres-pn' }, 'Modelin parçaları'),
+    h('div', { class: 'mres-where' }, icon('pin'), `Rafta ${m.n} parça, resimleriyle göster`)));
 function mList() {
   const box = $('#mlist'); if (!box) return;
   if (!mq.trim()) {
@@ -1575,9 +1609,9 @@ function mList() {
       : [h('div', { class: 'mempty' }, 'Parça adı, PN veya model yazın. Örn: ana fırça, saros, 4980')]));
     return;
   }
-  const areas = matchAreas(mq), list = matchParts(mq);
-  box.replaceChildren(...areas.map(mAreaRow), ...list.slice(0, 40).map(mRow));
-  if (!areas.length && !list.length) box.append(h('div', { class: 'mempty' }, 'Eşleşen parça yok'));
+  const models = modelSuggestions(mq), areas = matchAreas(mq), list = matchParts(mq);
+  box.replaceChildren(...models.map(mModelRow), ...areas.map(mAreaRow), ...list.slice(0, 40).map(mRow));
+  if (!models.length && !areas.length && !list.length) box.append(h('div', { class: 'mempty' }, 'Eşleşen parça yok'));
   if (list.length > 40) box.append(h('div', { class: 'mempty' }, `İlk 40 sonuç gösteriliyor (${list.length}). Aramayı daraltın.`));
 }
 function openM(target) {
@@ -1608,7 +1642,8 @@ function renderMobile() {
   const p = typeof mPart === 'number' ? idx.part.get(mPart) : null;
   const areaPlace = mPart?.place != null && idx.place.has(mPart.place) ? mPart.place : null;
   const area = areaPlace != null ? idx.cell.get(idx.place.get(areaPlace).cell_id) : null;
-  const open = p || area;
+  const model = mPart?.model && idx.modelName.has(mPart.model) ? mPart : null;
+  const open = p || area || model;
   const wide = window.innerWidth > 760;
   const top = h('div', { class: 'mtop' },
     open ? h('button', { type: 'button', class: 'btn ghost mback', onclick: () => history.back() }, icon('left'), 'Geri')
@@ -1619,10 +1654,26 @@ function renderMobile() {
     const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'Parça ara', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
     const clr = h('button', { type: 'button', class: 'mclear', 'aria-label': 'Temizle', hidden: !mq, onclick: () => { mq = ''; inp.value = ''; clr.hidden = true; mList(); inp.focus(); } }, icon('x'));
     inp.addEventListener('input', () => { mq = inp.value; clr.hidden = !mq; mList(); });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const m = matchParts(mq); if (m.length === 1) openMPart(m[0]); else inp.blur(); } });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const m = matchParts(mq), models = modelSuggestions(mq);
+      if (models.length === 1) openM({ model: models[0].key, cat: '', text: models[0].text }); else if (m.length === 1) openMPart(m[0]); else inp.blur();
+    });
     root.replaceChildren(top, h('div', { class: 'msearch' }, icon('search'), inp, clr),
       h('div', { id: 'mlist', class: 'mlist' }));
     mList();
+    return;
+  }
+  if (model) {
+    const show = () => {
+      root.replaceChildren(top,
+        h('div', { class: 'mpart' }, h('div', {}, h('div', { class: 'mname big' }, idx.modelName.get(model.model)), h('div', { class: 'mpn' }, `Rafta ${shelfForModel(model.model).length} parça`))),
+        m3d ? h('div', { class: 'm3d' }, h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost || (room3dHost = h('div', { class: 'room3d' })))
+          : btn('Hepsini 3B’de göster', () => { m3d = true; renderMobile(); }, 'mbig', 'cube'),
+        modelView(model, { onOpen: openMPart, onChange: () => m3d && window.Room3D?.setHits(new Set(modelList(model).flatMap((x) => placesOfPart(x.id)))) }));
+      if (m3d) mount3d(new Set(modelList(model).flatMap((x) => placesOfPart(x.id))), false);
+    };
+    show();
     return;
   }
   const w = p ? whereIs(p.id) : { own: [areaPlace], alt: [] };
@@ -1630,24 +1681,28 @@ function renderMobile() {
     btn('Yerini değiştir', () => mMove(p, id), 'primary', 'move'),
     btn('Buradan çıkar', () => confirm(`${p.pn} buradan çıkarılsın mı?`) && api('DELETE', `/api/places/${id}/parts/${p.id}`).then(load), '')) : null);
   const cards = w.own.length ? w.own.slice(0, 4).map((id, i) => locCard(id, i ? 'Başka bir yerde daha:' : null, actions(id)))
-    : w.alt.length ? w.alt.slice(0, 3).map((a) => locCard(a.place, `Bu parça depoda yok. Yerine geçen: ${a.part.pn}`))
-    : [h('div', { class: 'mempty' }, 'Bu parçanın depoda yeri girilmemiş.')];
+    : w.alt.length ? oursBlock(p, w, { canEdit: mEdit })
+    : suggestBlock(p, { onShow: openMPart, canEdit: mEdit, rerender: () => mobile && renderMobile() });
   const hits = new Set(w.own.length ? w.own : w.alt.map((a) => a.place));
   if (m3d && !room3dHost) room3dHost = h('div', { class: 'room3d' });
   const inside = area ? partsAt(areaPlace) : [];
   root.replaceChildren(top,
     h('div', { class: 'mpart' }, p ? thumb(p, 76) : null, h('div', {}, h('div', { class: 'mname' }, p ? p.name : area.note), h('div', { class: 'mpn' }, p ? p.pn : 'Karışık bölme'))),
-    ...cards);
+    ...cards.filter(Boolean));
   if (mEdit && p) root.append(btn(w.own.length ? 'Başka yere de ekle' : 'Yer ver', () => mAdd(p), 'mbig', 'plus'));
   if (inside.length) root.append(h('div', { class: 'mhead' }, `Buraya yazılmış parçalar (${inside.length})`), h('div', { class: 'mlist' }, inside.map(mRow)));
   if (!hits.size) return;
   if (!m3d) { root.append(btn('3B’de göster', () => { m3d = true; mFlown = null; renderMobile(); }, 'mbig', 'cube')); return; }
   root.append(h('div', { class: 'm3d' }, h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost));
+  mount3d(hits, true);
+}
+// Telefonda 3B odayı verilen yerler yanacak şekilde kur; fly: bulunan çekmeceye yaklaş
+function mount3d(hits, fly) {
   const focus = roomOfPlace([...hits][0]);
   const start = () => {
     const data = { ...scene3d(), focus: focus ?? roomId, hits };
     window.Room3D.mount(room3dHost, data, { onPick: (placeId) => { if (placeId) toast(`${locCode(placeId)} · ${partsAt(placeId).length} parça`); } });
-    if (mFlown !== mPart) { mFlown = mPart; window.Room3D.setHits(hits, { fly: true }); room3dHost.scrollIntoView({ behavior: 'smooth', block: 'end' }); }
+    if (mFlown !== mPart) { mFlown = mPart; window.Room3D.setHits(hits, { fly }); room3dHost.scrollIntoView({ behavior: 'smooth', block: 'end' }); }
   };
   if (window.Room3D) start(); else window.addEventListener('room3d-ready', start, { once: true });
 }
