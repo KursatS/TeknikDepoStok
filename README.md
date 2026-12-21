@@ -35,7 +35,11 @@ Türkiye'de olmayan veya serviste onarılmayan modeller `tools/gizli-modeller.tx
 
 `tools/populer-modeller.txt` Türkiye'de çok satılan modellerin sıralı listesidir: **Uyduğu modeller** satırında önce bunlar görünür, diğerleri **+N model daha** düğmesinin arkasında kalır.
 
-`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`09.01.1104 = S7 MaxV`).
+`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`9.01.1104 = S7 MaxV`).
+
+## PN biçimi
+
+Parça numaraları `0.00.0000` biçimindedir (örn. `9.01.4252`), Roborock kataloğu ve sayım Excel'leriyle aynı. Eski `09.01.4252` yazımıyla aramak da çalışır; eski veritabanları açılışta bir kez yeni biçime çevrilir.
 
 ## Parça adları
 

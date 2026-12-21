@@ -136,10 +136,12 @@ if (!/room_id/.test(db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'tabl
   db.exec('PRAGMA foreign_keys = ON');
 }
 
-// PN biçimi: rakam grupları, örn. 09.01.4980 -> [2,2,4]
-const PN_FORMAT = [2, 2, 4];
+// PN biçimi: rakam grupları, örn. 9.01.4980 -> [1,2,4] (eski biçim 09.01.4980 de girişte kabul edilir)
+const PN_FORMAT = [1, 2, 4];
 const PN_RE = new RegExp('^' + PN_FORMAT.map((n) => `\\d{${n}}`).join('\\.') + '$');
 const PN_EXAMPLE = PN_FORMAT.map((n) => '0'.repeat(n)).join('.');
+// Eski biçimdeki PN'i (09.01.4980) yeni biçime çevirir: ilk gruptaki baştaki sıfır atılır
+const toPn = (s) => String(s).trim().replace(/^0+(\d)\./, '$1.');
 
 const q = (sql) => db.prepare(sql);
 const tx = (fn) => {
@@ -325,6 +327,17 @@ if (!q(`SELECT 1 FROM meta WHERE key = 'v3_migrated'`).get()) {
     }
     q(`INSERT OR REPLACE INTO meta (key, value) VALUES ('v3_migrated', datetime('now'))`).run();
   });
+}
+
+// ---- PN biçimi 09.01.4980 -> 9.01.4980 (tek seferlik; aynı PN yeni biçimde zaten varsa eski kayda dokunulmaz) ----
+if (q(`SELECT 1 FROM parts WHERE pn GLOB '0[0-9].*' LIMIT 1`).get()) {
+  const n = tx(() => {
+    const r = q(`UPDATE parts SET pn = substr(pn, 2) WHERE pn GLOB '0[0-9].*' AND substr(pn, 2) NOT IN (SELECT pn FROM parts)`).run().changes;
+    q(`UPDATE OR IGNORE part_aliases SET alias = substr(alias, 2) WHERE alias GLOB '0[0-9].[0-9]*'`).run();
+    if (tableExists('movements')) q(`UPDATE movements SET pn = substr(pn, 2) WHERE pn GLOB '0[0-9].*'`).run();
+    return r;
+  });
+  console.log(`${n} PN yeni biçime (0.00.0000) çevrildi.`);
 }
 
 // ---- Türkçe parça adları ----
@@ -646,8 +659,8 @@ route('GET', '/api/parts/:id/detail', ({ params }) => {
 });
 
 function partFields(b) {
-  const pn = str(b.pn);
-  if (!PN_RE.test(pn)) throw new HttpError(400, `PN ${PN_EXAMPLE} biçiminde olmalı (örn. 09.01.4980)`);
+  const pn = toPn(str(b.pn));
+  if (!PN_RE.test(pn)) throw new HttpError(400, `PN ${PN_EXAMPLE} biçiminde olmalı (örn. 9.01.4980)`);
   return [pn, str(b.name), str(b.models), str(b.note)];
 }
 const uniqueGuard = (fn) => {
@@ -671,7 +684,7 @@ route('DELETE', '/api/parts/:id', ({ params }) => {
 route('POST', '/api/parts/import', ({ body }) => tx(() => {
   let added = 0, updated = 0, skipped = 0;
   for (const r of body.rows || []) {
-    const pn = str(r.pn);
+    const pn = toPn(str(r.pn));
     if (!PN_RE.test(pn)) { skipped++; continue; }
     const ex = q(`SELECT id FROM parts WHERE pn = ?`).get(pn);
     if (ex) { q(`UPDATE parts SET name = ?, models = ?, note = ? WHERE id = ?`).run(str(r.name), str(r.models), str(r.note), ex.id); updated++; }
@@ -680,8 +693,8 @@ route('POST', '/api/parts/import', ({ body }) => tx(() => {
   return { added, updated, skipped };
 }));
 
-// Katalog kodu 9.01.4980 -> depo PN biçimi 09.01.4980 (ilk grup sıfırla doldurulur)
-const padPn = (code) => String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.');
+// Katalog kodu -> depo PN biçimi (9.01.4980; gruplar PN_FORMAT'a göre sıfırla doldurulur, eski 09.01.4980 yazımı da çevrilir)
+const padPn = (code) => toPn(String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.'));
 const catalog = require('./tools/catalog');
 const shortMachine = (m) => (m.name || m.title || m.code).split('-')[0].trim();
 route('GET', '/api/catalog/packages', () => catalog.packageInfo());

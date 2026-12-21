@@ -13,6 +13,8 @@ function h(tag, attrs, ...kids) {
   for (const k of kids.flat(Infinity)) if (k != null && k !== false && k !== '') e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 }
+// Eski biçimde yazılan PN (09.01.4980) yeni biçime (9.01.4980) çevrilir; arama ve PN kutusu ikisini de kabul eder
+const oldPn = (s) => String(s || '').replace(/(^|[^\d.])0(\d)(?=[.\s-]?\d\d[.\s-]?\d)/g, '$1$2');
 const norm = (s) => String(s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/[^a-z0-9çğöşü]/g, '');
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -65,7 +67,7 @@ const icon = (n, cls = '') => h('span', { class: 'ic ' + cls, 'aria-hidden': 'tr
 const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { class: 'btn ' + cls, onclick, title: title || null, type: 'button' }, ic ? icon(ic) : null, label);
 
 // ---------- durum ----------
-let S = { rooms: [], racks: [], cells: [], places: [], placeParts: [], parts: [], aliases: [], groups: [], roomItems: [], pnFormat: [2, 2, 4], v: 0 };
+let S = { rooms: [], racks: [], cells: [], places: [], placeParts: [], parts: [], aliases: [], groups: [], roomItems: [], pnFormat: [1, 2, 4], v: 0 };
 let view = store.get('view', 'depo'), query = '';
 let editRackId = null, editPlan = false; // düzenleme yalnızca düğmesine basılan rafta / planda açılır
 let found = null; // aramada seçilen: { part: id }, { place: id } (karışık bölme) veya { model, cat, text }
@@ -194,6 +196,7 @@ const pnTail = (pn) => pn.split('.').pop();
 
 // ---------- arama (PN, ad, model, alternatif PN) ----------
 function matchParts(qs) {
+  qs = oldPn(qs);
   let toks = String(qs || '').split(/\s+/).map(norm).filter(Boolean);
   if (!toks.length) return [];
   const n = norm(qs);
@@ -1259,7 +1262,7 @@ function renderParts() {
   if (missMode) list = list.filter((p) => searchStats?.has(p.id) && !placedAny(p));
   if (partModel && idx.models.some(([k]) => k === partModel)) list = list.filter((p) => p._mk.has(partModel));
   // resmi olan parçalar önce; aranan PN'in tam eşleşmesi yine en üstte
-  const nq = norm(partFilter);
+  const nq = norm(oldPn(partFilter));
   const exact = (p) => (nq && (p._pn === nq || p._al.includes(nq)) ? 0 : 1);
   if (missMode) list = list.slice().sort((a, b) => searchStats.get(b.id).n - searchStats.get(a.id).n || searchStats.get(b.id).last.localeCompare(searchStats.get(a.id).last));
   else list = list.map((p, i) => [p, i]).sort((a, b) => exact(a[0]) - exact(b[0]) || (a[0].img ? 0 : 1) - (b[0].img ? 0 : 1) || a[1] - b[1]).map((x) => x[0]);
@@ -1368,14 +1371,14 @@ function thumb(p, size = 44) {
     : h('div', { class: 'thumb none', style: `width:${size}px;height:${size}px` });
 }
 
-// PN parçalı giriş kutusu (örn. 09 . 01 . 4980)
+// PN parçalı giriş kutusu (örn. 9 . 01 . 4980)
 function pnInput(initial) {
-  const fmt = S.pnFormat || [2, 2, 4];
+  const fmt = S.pnFormat || [1, 2, 4];
   const inputs = fmt.map((n) => h('input', { inputmode: 'numeric', maxlength: n, size: n, style: `width:${n * 13 + 14}px`, placeholder: '0'.repeat(n) }));
   const box = h('div', { class: 'pnbox' });
   inputs.forEach((inp, i) => { if (i) box.append(h('span', { class: 'dot' }, '.')); box.append(inp); });
   const digits = (s) => s.replace(/\D/g, '');
-  const fill = (text, from = 0) => { let d = digits(text); for (let i = from; i < inputs.length && d; i++) { inputs[i].value = d.slice(0, fmt[i]); d = d.slice(fmt[i]); } };
+  const fill = (text, from = 0) => { let d = digits(from ? text : oldPn(text)); for (let i = from; i < inputs.length && d; i++) { inputs[i].value = d.slice(0, fmt[i]); d = d.slice(fmt[i]); } };
   inputs.forEach((inp, i) => {
     inp.addEventListener('input', () => {
       inp.value = digits(inp.value);
@@ -1392,7 +1395,7 @@ function pnInput(initial) {
   if (initial) fill(initial, 0);
   return { el: box, value: () => inputs.map((x) => x.value).join('.'), complete: () => inputs.every((x, i) => x.value.length === fmt[i]) };
 }
-const pnHint = () => (S.pnFormat || [2, 2, 4]).map((n) => '0'.repeat(n)).join('.');
+const pnHint = () => (S.pnFormat || [1, 2, 4]).map((n) => '0'.repeat(n)).join('.');
 
 function editPart(p) {
   const f = {
@@ -1428,7 +1431,7 @@ async function showPart(id) {
   const w = whereIs(id);
   const group = groupOf(id).filter((x) => x !== id).map((x) => idx.part.get(x)).filter(Boolean);
   const aliases = idx.aliasesOf.get(id) || [];
-  const aliasIn = h('input', { placeholder: 'Teknisyenin getirdiği PN, örn. 09.01.1234', style: 'flex:1' });
+  const aliasIn = h('input', { placeholder: 'Teknisyenin getirdiği PN, örn. 9.01.1234', style: 'flex:1' });
   const addAlias = async () => {
     if (!aliasIn.value.trim()) return;
     const r = await api('POST', `/api/parts/${id}/aliases`, { alias: aliasIn.value });
