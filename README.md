@@ -58,6 +58,10 @@ Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar 
 
 **Parça taşıma:** yer panelinde parçanın yanındaki **Taşı** (veya birden çok parça varsa **Hepsini taşı**) düğmesine basın; hedef yeri listeden arayın ya da **Rafta tıklayarak seç** deyip raftaki çekmeceye/kutuya tıklayın. Parça detayında da her yerin yanında **Taşı** vardır.
 
+**Çekmeceleri sürükle-bırak:** rafta bir çekmeceyi (kutu, açık raf) tutup başka bir çekmecenin üstüne bırakınca ikisinin içeriği yer değiştirir. Yanlışlıkla olduysa çıkan bildirimdeki **Geri al** ile düzeltilir.
+
+**Arama önerilerinin sırası:** tam PN eşleşmesi en üstte; sonra depoda yeri olan parçalar, sonra PN ailesine göre `9.01`, `9.02`, `9.06`, `8.02`, `8.06`, `8.04`, diğerleri (sıra `public/app.js` içindeki `PN_FAMILIES` listesindedir).
+
 **Son aramalar:** boş arama kutusuna tıklayınca bu bilgisayarda son açılan 10 parça listelenir.
 
 **Parça listesi** (⋯ menüsünde) depoda yeri olan parçalarla açılır; üstteki seçimden bütün katalog veya **aranan ama yeri girilmemiş** parçalar gösterilir. Bu sonuncusu en çok arananlar üstte olacak şekilde sıralanır; **Yer ver** ile hemen yer atanır. Sayaç tüm bilgisayarlarda ortaktır.

@@ -23,10 +23,12 @@ async function api(method, url, body) {
   return j;
 }
 let toastTimer;
-function toast(msg, err) {
+function toast(msg, err, action) {
   const t = $('#toast');
   t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), err ? 6000 : 2600);
+  // isteğe bağlı düğme, örn. { label: 'Geri al', fn }
+  if (action) t.append(h('button', { type: 'button', class: 'toast-btn', onclick: () => { t.hidden = true; action.fn(); } }, action.label));
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), err ? 6000 : action ? 8000 : 2600);
 }
 const rowLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(65 + Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
 const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -108,6 +110,7 @@ async function load() {
     p._al = (idx.aliasesOf.get(p.id) || []).map((a) => norm(a.alias));
     p._hay = [p._pn, p._nm, norm(p.en), p._md, ...p._al].join(' '); // İngilizce adla da bulunur: "main brush"
     p._rg = REGION.test(p.name) ? 0 : 1; // Turkey / Global sürümler önce
+    p._fam = pnFamily(p.pn); // depoda en çok bulunan PN aileleri önce
     p._mk = new Set();
     const labels = String(p.models || '').split(',').map(modelLabel).filter(Boolean);
     for (const label of [...labels, ...[p.pn, ...labels].flatMap((x) => twins.get(modelKey(x)) || [])]) {
@@ -193,6 +196,9 @@ function whereIs(partId) {
 // listelerde yer kodu; parça orada bulunamadıysa bunu da söyler
 const whereText = (placeId, partId) => locCode(placeId) + (missingSince(placeId, partId) ? ' (yok denildi)' : '');
 const pnTail = (pn) => pn.split('.').pop();
+// Depoda en çok bulunan PN aileleri, aramada bu sırayla gelir
+const PN_FAMILIES = ['9.01.', '9.02.', '9.06.', '8.02.', '8.06.', '8.04.'];
+const pnFamily = (pn) => { const i = PN_FAMILIES.findIndex((f) => pn.startsWith(f)); return i < 0 ? PN_FAMILIES.length : i; };
 
 // ---------- arama (PN, ad, model, alternatif PN) ----------
 function matchParts(qs) {
@@ -201,12 +207,13 @@ function matchParts(qs) {
   if (!toks.length) return [];
   const n = norm(qs);
   const hasPlace = (p) => groupOf(p.id).some((id) => placesOfPart(id).length);
-  // sıra: tam PN eşleşmesi > PN başı > Turkey/Global sürüm > depoda yeri olan
-  const score = (p) => (p._pn === n || p._al.includes(n) ? 0 : p._pn.startsWith(n) ? 1 : p._al.some((a) => a.startsWith(n)) ? 2 : 3) * 4 + p._rg * 2 + (hasPlace(p) ? 0 : 1);
+  // sıra: tam PN eşleşmesi > depoda yeri olan > PN ailesi (9.01, 9.02, 9.06, 8.02, 8.06, 8.04, diğerleri) > PN başı > Turkey/Global sürüm
+  const match = (p) => (p._pn === n || p._al.includes(n) ? 0 : p._pn.startsWith(n) ? 1 : p._al.some((a) => a.startsWith(n)) ? 2 : 3);
+  const score = (p) => { const m = match(p); return (m ? 1000 : 0) + (hasPlace(p) ? 0 : 100) + p._fam * 10 + m * 2 + p._rg; };
   const pm = parseModelQuery(qs);
   if (pm) toks = pm.rest; // model adı harf harf değil, bütün olarak aranır ("S" her şeye uymasın)
   return S.parts.filter((p) => (!pm || p._mk.has(pm.key)) && toks.every((t) => p._hay.includes(t)))
-    .map((p) => [score(p) + (pm && !hasPlace(p) ? 100 : 0), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
+    .map((p) => [score(p), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
 }
 // Ekranda yanan yerler: yalnızca aramada seçilen parçanın (yoksa alternatifinin) yerleri
 function hitLocs() {
@@ -310,9 +317,12 @@ function gotoArea(placeId) {
 function showFound(f) {
   found = f;
   $('#results').hidden = true; $('#search').blur(); closeModal(); closeMenu();
+  const before = [roomId, rackSel, document.body.classList.contains('has-answer')];
   renderAnswer();
   focusOn([...hitLocs()][0]);
-  if (view === 'parts') switchView('depo'); else render();
+  // aynı raf ekrandaysa rafı baştan çizme (yüzlerce resim yeniden yüklenip ekran takılıyordu); yalnız vurgular güncellenir
+  const same = view === 'depo' && !mobile && before[0] === roomId && before[1] === rackSel && before[2] === document.body.classList.contains('has-answer') && document.querySelector('#view-depo .rack-scroll');
+  if (view === 'parts') switchView('depo'); else if (same) markRackTabs(); else render();
   refreshSearch(true);
 }
 // Verilen yerin deposunu ve rafını ekrana getir
@@ -325,13 +335,21 @@ function focusOn(placeId) {
 }
 function clearSearch() {
   found = null; query = ''; $('#search').value = ''; $('#results').hidden = true;
-  renderAnswer(); render(); refreshSearch(false);
+  const had = document.body.classList.contains('has-answer');
+  renderAnswer();
+  if (view === 'depo' && !mobile && had === document.body.classList.contains('has-answer') && document.querySelector('#view-depo .rack-scroll')) markRackTabs(); else render();
+  refreshSearch(false);
 }
 function refreshSearch(scroll) {
   document.body.classList.toggle('searching', hitLocs().size > 0);
   updateRoomBadges();
   if (view === 'room') roomHighlight(scroll);
   else if (view === 'depo') applyHighlight(scroll);
+}
+// raf sekmelerinde aranan parçanın bulunduğu rafları işaretle (rafı yeniden çizmeden)
+function markRackTabs() {
+  const hitRacks = new Set([...hitLocs()].map((id) => idx.cell.get(idx.place.get(id)?.cell_id)?.rack_id));
+  document.querySelectorAll('#view-depo .rtab').forEach((b) => b.classList.toggle('hit', hitRacks.has(Number(b.dataset.rack))));
 }
 function applyHighlight(scroll) {
   const hits = hitLocs();
@@ -472,15 +490,56 @@ function renderDepo() {
   }
   const hitRacks = new Set([...hitLocs()].map((id) => idx.cell.get(idx.place.get(id)?.cell_id)?.rack_id));
   const tabs = h('nav', { class: 'racktabs', 'aria-label': 'Raflar' }, racks.map((r) => h('button', {
-    type: 'button', class: 'rtab' + (r.id === rk.id ? ' on' : '') + (hitRacks.has(r.id) ? ' hit' : ''),
+    type: 'button', class: 'rtab' + (r.id === rk.id ? ' on' : '') + (hitRacks.has(r.id) ? ' hit' : ''), 'data-rack': r.id,
     'aria-current': r.id === rk.id ? 'true' : null, title: `${r.name} rafı`, onclick: () => selectRack(r.id),
   }, r.name)));
   const keep = root.querySelector('.rack-scroll')?.scrollLeft || 0;
   fitZoom(rk);
   root.replaceChildren(h('div', { class: 'rackbar' }, tabs, roomBar()), renderRack(rk));
   root.querySelector('.rack-scroll').scrollLeft = keep;
+  if (!mobile) root.querySelectorAll(DRAG_PLACES).forEach((el) => (el.draggable = true));
   applyHighlight(false);
 }
+
+// ---------- sürükle-bırak: iki çekmecenin (kutu, açık raf) içeriğini yer değiştir ----------
+const DRAG_PLACES = '.place.drawer[data-place], .place.box[data-place], .place.open[data-place]';
+let dragFrom = null;
+function swapPlaces(a, b, undo) {
+  return api('POST', `/api/places/${a}/swap`, { with: b }).then(load).then(() => {
+    if (undo) return toast('Geri alındı');
+    toast(`${locCode(a)} ↔ ${locCode(b)} yer değiştirdi`, false, { label: 'Geri al', fn: () => swapPlaces(a, b, true) });
+  });
+}
+(() => {
+  const root = $('#view-depo');
+  const target = (e) => e.target.closest?.(DRAG_PLACES);
+  root.addEventListener('dragstart', (e) => {
+    const el = target(e);
+    if (!el || picking) { e.preventDefault(); return; }
+    dragFrom = Number(el.dataset.place);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(dragFrom));
+    el.classList.add('dragging');
+  });
+  root.addEventListener('dragover', (e) => {
+    const el = target(e);
+    if (dragFrom == null || !el || Number(el.dataset.place) === dragFrom) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    root.querySelectorAll('.place.drop').forEach((x) => x !== el && x.classList.remove('drop'));
+    el.classList.add('drop');
+  });
+  root.addEventListener('dragleave', (e) => { const el = target(e); if (el && !el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+  root.addEventListener('dragend', () => { dragFrom = null; root.querySelectorAll('.place.dragging, .place.drop').forEach((x) => x.classList.remove('dragging', 'drop')); });
+  root.addEventListener('drop', (e) => {
+    const el = target(e), from = dragFrom;
+    if (from == null || !el) return;
+    e.preventDefault();
+    const to = Number(el.dataset.place);
+    if (to === from) return;
+    if (!partsAt(from).length && !partsAt(to).length) return toast('İki çekmece de boş');
+    swapPlaces(from, to);
+  });
+})();
 
 function renderRack(rk) {
   const W = px(sum(rk.col_w));
@@ -1367,7 +1426,7 @@ async function catalogSheet() {
 }
 const imgUrl = (rel) => '/img/' + rel.split('/').map(encodeURIComponent).join('/');
 function thumb(p, size = 44) {
-  return p && p.img ? h('img', { class: 'thumb', src: imgUrl(p.img), loading: 'lazy', alt: '', style: `width:${size}px;height:${size}px`, onerror: (e) => (e.target.style.visibility = 'hidden') })
+  return p && p.img ? h('img', { class: 'thumb', src: imgUrl(p.img), loading: 'lazy', decoding: 'async', alt: '', style: `width:${size}px;height:${size}px`, onerror: (e) => (e.target.style.visibility = 'hidden') })
     : h('div', { class: 'thumb none', style: `width:${size}px;height:${size}px` });
 }
 

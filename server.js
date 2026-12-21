@@ -540,6 +540,18 @@ route('PUT', '/api/places/:id/parts/:part/missing', ({ params, body }) => {
   return { ok: true };
 });
 // Parça taşıma: seçilen parçaları (boşsa hepsini) bir yerden başka bir yere
+// İki yerin (çekmece, kutu, açık raf) içeriğini yer değiştir: raftaki sürükle-bırak
+route('POST', '/api/places/:id/swap', ({ params, body }) => tx(() => {
+  const a = Number(params.id), b = Number(body.with);
+  if (!q(`SELECT 1 FROM places WHERE id = ?`).get(a) || !q(`SELECT 1 FROM places WHERE id = ?`).get(b)) throw new HttpError(404, 'Yer yok');
+  if (a === b) throw new HttpError(400, 'Aynı yer');
+  const pa = q(`SELECT part_id, missing FROM place_parts WHERE place_id = ?`).all(a), pb = q(`SELECT part_id, missing FROM place_parts WHERE place_id = ?`).all(b);
+  q(`DELETE FROM place_parts WHERE place_id IN (?, ?)`).run(a, b);
+  const ins = q(`INSERT OR IGNORE INTO place_parts (place_id, part_id, missing) VALUES (?, ?, ?)`);
+  for (const x of pa) ins.run(b, x.part_id, x.missing);
+  for (const x of pb) ins.run(a, x.part_id, x.missing);
+  return { ok: true, moved: pa.length + pb.length };
+}));
 route('POST', '/api/places/:id/move', ({ params, body }) => tx(() => {
   const from = Number(params.id), to = Number(body.to);
   if (!q(`SELECT 1 FROM places WHERE id = ?`).get(from) || !q(`SELECT 1 FROM places WHERE id = ?`).get(to)) throw new HttpError(404, 'Yer yok');
