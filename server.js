@@ -116,6 +116,8 @@ addCol('parts', 'machine_codes', "TEXT NOT NULL DEFAULT ''");
 db.exec(`CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)`);
 if (!db.prepare(`SELECT 1 FROM rooms`).get()) db.prepare(`INSERT INTO rooms (id, name, sort) VALUES (1, 'Teknik Servis Deposu', 1)`).run();
 addCol('room_items', 'room_id', 'INTEGER NOT NULL DEFAULT 1');
+// Yerdeki alanın notu (hangi cihazlar duruyor); aramada bulunur
+addCol('room_items', 'note', "TEXT NOT NULL DEFAULT ''");
 // Arama kaydı: hangi parça kaç kez arandı (yeri girilmemiş ama aranan parçalar listesi için)
 db.exec(`CREATE TABLE IF NOT EXISTS search_log (part_id INTEGER PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE, n INTEGER NOT NULL DEFAULT 0, last TEXT NOT NULL DEFAULT '')`);
 // Eski racks tablosunda harf tüm programda benzersizdi; artık her depoda A, B… olabilir. Tablo yeniden kurulur.
@@ -136,10 +138,12 @@ if (!/room_id/.test(db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'tabl
   db.exec('PRAGMA foreign_keys = ON');
 }
 
-// PN biçimi: rakam grupları, örn. 09.01.4980 -> [2,2,4]
-const PN_FORMAT = [2, 2, 4];
+// PN biçimi: rakam grupları, örn. 9.01.4980 -> [1,2,4] (eski biçim 09.01.4980 de girişte kabul edilir)
+const PN_FORMAT = [1, 2, 4];
 const PN_RE = new RegExp('^' + PN_FORMAT.map((n) => `\\d{${n}}`).join('\\.') + '$');
 const PN_EXAMPLE = PN_FORMAT.map((n) => '0'.repeat(n)).join('.');
+// Eski biçimdeki PN'i (09.01.4980) yeni biçime çevirir: ilk gruptaki baştaki sıfır atılır
+const toPn = (s) => String(s).trim().replace(/^0+(\d)\./, '$1.');
 
 const q = (sql) => db.prepare(sql);
 const tx = (fn) => {
@@ -194,6 +198,7 @@ const cellPositions = (cell) => {
 function cellCode(cell, rack) {
   if (cell.zone === 'top') return `${rack.name} raf üstü`;
   if (cell.zone === 'floor') return `${rack.name} raf dibi`;
+  if (cell.zone === 'back') return `${rack.name} raf arkası ${rowName(cell.r, rack.nrows)}`;
   if (cell.zone === 'row') return `${rack.name} rafı ${rowName(cell.r, rack.nrows)}`;
   return cell.label || `${rack.name}-${(rack.rev ? rack.ncols - 1 - cell.c : cell.c) * rack.nrows + cell.r + 1}`;
 }
@@ -252,12 +257,14 @@ const firstPlace = (cellId) => q(`SELECT id FROM places WHERE cell_id = ? ORDER 
 function ensureRackCells(rackId) {
   const rk = q(`SELECT * FROM racks WHERE id = ?`).get(rackId);
   const cells = q(`SELECT * FROM cells WHERE rack_id = ?`).all(rackId);
-  const out = cells.filter((c) => (c.zone === 'grid' && (c.r >= rk.nrows || c.c >= rk.ncols)) || (c.zone === 'row' && c.r >= rk.nrows));
-  guardEmpty(out.flatMap((c) => cellPlaceIds(c.id)), 'Rafı küçültme');
+  const out = cells.filter((c) => (c.zone === 'grid' && (c.r >= rk.nrows || c.c >= rk.ncols)) || (c.zone === 'row' && c.r >= rk.nrows) || (c.zone === 'back' && (!rk.back || c.r >= rk.nrows)));
+  guardEmpty(out.flatMap((c) => cellPlaceIds(c.id)), out.every((c) => c.zone === 'back') ? 'Raf arkasını kaldırma' : 'Rafı küçültme');
   for (const c of out) q(`DELETE FROM cells WHERE id = ?`).run(c.id);
   const have = new Set(cells.filter((c) => c.zone === 'grid').map((c) => c.r + ',' + c.c));
   for (let c = 0; c < rk.ncols; c++) for (let r = 0; r < rk.nrows; r++) if (!have.has(r + ',' + c)) insertCell(rackId, 'grid', r, c);
   for (const zone of ['top', 'floor']) if (!cells.some((c) => c.zone === zone)) insertCell(rackId, zone, 0, 0);
+  // raf arkası: her kat ayrı yer
+  if (rk.back) for (let r = 0; r < rk.nrows; r++) if (!cells.some((c) => c.zone === 'back' && c.r === r)) insertCell(rackId, 'back', r, 0);
 }
 const nextRackName = (roomId = 1) => {
   const used = new Set(q(`SELECT name FROM racks WHERE room_id = ?`).all(roomId).map((r) => r.name));
@@ -267,9 +274,9 @@ const nextRackName = (roomId = 1) => {
 function addRack(name, cols = 3, rows = 3, pos = {}, colW = [], rowH = [], roomId = 1) {
   const sort = q(`SELECT COALESCE(MAX(sort), 0) + 1 n FROM racks WHERE room_id = ?`).get(roomId).n;
   const nc = clamp(cols, 1, 60), nr = clamp(rows, 1, 20);
-  const id = Number(q(`INSERT INTO racks (room_id, name, sort, ncols, nrows, col_w, row_h, depth, x, y, rot, rev) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+  const id = Number(q(`INSERT INTO racks (room_id, name, sort, ncols, nrows, col_w, row_h, depth, x, y, rot, rev, back) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(roomId, name, sort, nc, nr, JSON.stringify(parseNums(colW, nc, DEF_COL, 10, 400)), JSON.stringify(parseNums(rowH, nr, DEF_ROW, 10, 250)),
-      clamp(pos.depth ?? 45, 15, 200), Math.round(+(pos.x ?? 60)) || 0, Math.round(+(pos.y ?? 60 + (sort - 1) * 140)) || 0, rot90(pos.rot ?? 0), pos.rev ? 1 : 0).lastInsertRowid);
+      clamp(pos.depth ?? 45, 15, 200), Math.round(+(pos.x ?? 60)) || 0, Math.round(+(pos.y ?? 60 + (sort - 1) * 140)) || 0, rot90(pos.rot ?? 0), pos.rev ? 1 : 0, pos.back ? 1 : 0).lastInsertRowid);
   ensureRackCells(id);
   return id;
 }
@@ -325,6 +332,44 @@ if (!q(`SELECT 1 FROM meta WHERE key = 'v3_migrated'`).get()) {
     }
     q(`INSERT OR REPLACE INTO meta (key, value) VALUES ('v3_migrated', datetime('now'))`).run();
   });
+}
+
+// ---- Raf arkası: sırt sırta duran iki rafın arasındaki boşluk ----
+// İlk kurulumda arkasında başka raf olan raflarda açılır; sonra raf ayarlarından açılıp kapatılır.
+if (addCol('racks', 'back', 'INTEGER NOT NULL DEFAULT 0')) tx(() => {
+  const all = q(`SELECT * FROM racks`).all().map((r) => {
+    const w = parseNums(r.col_w, r.ncols, DEF_COL, 10, 400).reduce((a, b) => a + b, 0), a = r.rot * Math.PI / 180;
+    return { ...r, w, cx: r.x + w / 2, cy: r.y + r.depth / 2, bx: Math.sin(a), by: -Math.cos(a) }; // bx, by: rafın arka yönü
+  });
+  for (const r of all) {
+    const behind = all.some((o) => {
+      if (o.id === r.id || o.room_id !== r.room_id || r.bx * o.bx + r.by * o.by > -0.9) return false;
+      const dx = o.cx - r.cx, dy = o.cy - r.cy, gap = dx * r.bx + dy * r.by - (r.depth + o.depth) / 2;
+      return gap > -5 && gap < 40 && Math.abs(dx * r.by - dy * r.bx) < (r.w + o.w) / 4;
+    });
+    if (!behind) continue;
+    q(`UPDATE racks SET back = 1 WHERE id = ?`).run(r.id);
+    ensureRackCells(r.id);
+  }
+});
+require('./tools/yerlesim-2026-12')({
+  q, tx, addRack,
+  backup: () => {
+    const file = path.join(path.dirname(DB_FILE), `depo-yedek-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}.db`);
+    fs.copyFileSync(DB_FILE, file, fs.constants.COPYFILE_EXCL);
+    return file;
+  },
+});
+
+// ---- PN biçimi 09.01.4980 -> 9.01.4980 (tek seferlik; aynı PN yeni biçimde zaten varsa eski kayda dokunulmaz) ----
+if (q(`SELECT 1 FROM parts WHERE pn GLOB '0[0-9].*' LIMIT 1`).get()) {
+  const n = tx(() => {
+    const r = q(`UPDATE parts SET pn = substr(pn, 2) WHERE pn GLOB '0[0-9].*' AND substr(pn, 2) NOT IN (SELECT pn FROM parts)`).run().changes;
+    q(`UPDATE OR IGNORE part_aliases SET alias = substr(alias, 2) WHERE alias GLOB '0[0-9].[0-9]*'`).run();
+    if (tableExists('movements')) q(`UPDATE movements SET pn = substr(pn, 2) WHERE pn GLOB '0[0-9].*'`).run();
+    return r;
+  });
+  console.log(`${n} PN yeni biçime (0.00.0000) çevrildi.`);
 }
 
 // ---- Türkçe parça adları ----
@@ -435,10 +480,10 @@ route('PUT', '/api/racks/:id', ({ params, body }) => tx(() => {
   const name = body.name != null ? str(body.name).toUpperCase() || r.name : r.name;
   if (name !== r.name && q(`SELECT 1 FROM racks WHERE room_id = ? AND name = ?`).get(r.room_id, name)) throw new HttpError(400, `Bu depoda ${name} rafı zaten var`);
   const nc = clamp(body.cols ?? r.ncols, 1, 60), nr = clamp(body.rows ?? r.nrows, 1, 20);
-  q(`UPDATE racks SET name = ?, ncols = ?, nrows = ?, col_w = ?, row_h = ?, depth = ?, x = ?, y = ?, rot = ?, rev = ? WHERE id = ?`).run(
+  q(`UPDATE racks SET name = ?, ncols = ?, nrows = ?, col_w = ?, row_h = ?, depth = ?, x = ?, y = ?, rot = ?, rev = ?, back = ? WHERE id = ?`).run(
     name, nc, nr,
     JSON.stringify(parseNums(body.col_w ?? r.col_w, nc, DEF_COL, 10, 400)), JSON.stringify(parseNums(body.row_h ?? r.row_h, nr, DEF_ROW, 10, 250)),
-    clamp(body.depth ?? r.depth, 15, 200), Math.round(+(body.x ?? r.x)) || 0, Math.round(+(body.y ?? r.y)) || 0, rot90(body.rot ?? r.rot), body.rev != null ? (body.rev ? 1 : 0) : r.rev, r.id);
+    clamp(body.depth ?? r.depth, 15, 200), Math.round(+(body.x ?? r.x)) || 0, Math.round(+(body.y ?? r.y)) || 0, rot90(body.rot ?? r.rot), body.rev != null ? (body.rev ? 1 : 0) : r.rev, body.back != null ? (body.back ? 1 : 0) : r.back, r.id);
   ensureRackCells(r.id);
   return { ok: true };
 }));
@@ -455,7 +500,7 @@ route('POST', '/api/racks/:id/copy', ({ params, body }) => tx(() => {
   const roomId = Number(body.room_id) || src.room_id;
   if (!q(`SELECT 1 FROM rooms WHERE id = ?`).get(roomId)) throw new HttpError(404, 'Depo yok');
   const r = rackOut(src), name = nextRackName(roomId);
-  const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot, rev: src.rev }, r.col_w, r.row_h, roomId);
+  const id = addRack(name, src.ncols, src.nrows, { depth: src.depth, x: body.x ?? src.x + 40, y: body.y ?? src.y + 40, rot: body.rot ?? src.rot, rev: src.rev, back: src.back }, r.col_w, r.row_h, roomId);
   const upd = q(`UPDATE cells SET kind = ?, layout = ? WHERE rack_id = ? AND zone = ? AND r = ? AND c = ?`);
   for (const c of q(`SELECT * FROM cells WHERE rack_id = ?`).all(src.id)) {
     if (c.zone === 'row') insertCell(id, 'row', c.r, 0, 'mixed');
@@ -527,6 +572,18 @@ route('PUT', '/api/places/:id/parts/:part/missing', ({ params, body }) => {
   return { ok: true };
 });
 // Parça taşıma: seçilen parçaları (boşsa hepsini) bir yerden başka bir yere
+// İki yerin (çekmece, kutu, açık raf) içeriğini yer değiştir: raftaki sürükle-bırak
+route('POST', '/api/places/:id/swap', ({ params, body }) => tx(() => {
+  const a = Number(params.id), b = Number(body.with);
+  if (!q(`SELECT 1 FROM places WHERE id = ?`).get(a) || !q(`SELECT 1 FROM places WHERE id = ?`).get(b)) throw new HttpError(404, 'Yer yok');
+  if (a === b) throw new HttpError(400, 'Aynı yer');
+  const pa = q(`SELECT part_id, missing FROM place_parts WHERE place_id = ?`).all(a), pb = q(`SELECT part_id, missing FROM place_parts WHERE place_id = ?`).all(b);
+  q(`DELETE FROM place_parts WHERE place_id IN (?, ?)`).run(a, b);
+  const ins = q(`INSERT OR IGNORE INTO place_parts (place_id, part_id, missing) VALUES (?, ?, ?)`);
+  for (const x of pa) ins.run(b, x.part_id, x.missing);
+  for (const x of pb) ins.run(a, x.part_id, x.missing);
+  return { ok: true, moved: pa.length + pb.length };
+}));
 route('POST', '/api/places/:id/move', ({ params, body }) => tx(() => {
   const from = Number(params.id), to = Number(body.to);
   if (!q(`SELECT 1 FROM places WHERE id = ?`).get(from) || !q(`SELECT 1 FROM places WHERE id = ?`).get(to)) throw new HttpError(404, 'Yer yok');
@@ -547,16 +604,16 @@ route('DELETE', '/api/places/:id/parts/:part', ({ params }) => {
 // --- Oda nesneleri (kapı, pencere, masa, zemin alanı…) ---
 route('POST', '/api/room-items', ({ body }) => tx(() => {
   const kind = str(body.kind) || 'box';
-  const id = Number(q(`INSERT INTO room_items (room_id, kind, label, x, y, w, h, rot) VALUES (?,?,?,?,?,?,?,?)`)
-    .run(Number(body.room_id) || 1, kind, str(body.label), Math.round(+body.x) || 20, Math.round(+body.y) || 20, clamp(body.w || 80, 10, 3000), clamp(body.h || 40, 10, 3000), rot90(body.rot ?? 0)).lastInsertRowid);
+  const id = Number(q(`INSERT INTO room_items (room_id, kind, label, note, x, y, w, h, rot) VALUES (?,?,?,?,?,?,?,?,?)`)
+    .run(Number(body.room_id) || 1, kind, str(body.label), str(body.note).slice(0, 200), Math.round(+body.x) || 20, Math.round(+body.y) || 20, clamp(body.w || 80, 10, 3000), clamp(body.h || 40, 10, 3000), rot90(body.rot ?? 0)).lastInsertRowid);
   if (kind === 'floor') q(`INSERT INTO places (item_id) VALUES (?)`).run(id);
   return { id };
 }));
 route('PUT', '/api/room-items/:id', ({ params, body }) => {
   const it = q(`SELECT * FROM room_items WHERE id = ?`).get(params.id);
   if (!it) throw new HttpError(404, 'Bulunamadı');
-  q(`UPDATE room_items SET label = ?, x = ?, y = ?, w = ?, h = ?, rot = ? WHERE id = ?`)
-    .run(body.label != null ? str(body.label) : it.label, Math.round(+(body.x ?? it.x)) || 0, Math.round(+(body.y ?? it.y)) || 0,
+  q(`UPDATE room_items SET label = ?, note = ?, x = ?, y = ?, w = ?, h = ?, rot = ? WHERE id = ?`)
+    .run(body.label != null ? str(body.label) : it.label, body.note != null ? str(body.note).slice(0, 200) : it.note, Math.round(+(body.x ?? it.x)) || 0, Math.round(+(body.y ?? it.y)) || 0,
       clamp(body.w ?? it.w, 10, 3000), clamp(body.h ?? it.h, 10, 3000), rot90(body.rot ?? it.rot), it.id);
   return { ok: true };
 });
@@ -646,8 +703,8 @@ route('GET', '/api/parts/:id/detail', ({ params }) => {
 });
 
 function partFields(b) {
-  const pn = str(b.pn);
-  if (!PN_RE.test(pn)) throw new HttpError(400, `PN ${PN_EXAMPLE} biçiminde olmalı (örn. 09.01.4980)`);
+  const pn = toPn(str(b.pn));
+  if (!PN_RE.test(pn)) throw new HttpError(400, `PN ${PN_EXAMPLE} biçiminde olmalı (örn. 9.01.4980)`);
   return [pn, str(b.name), str(b.models), str(b.note)];
 }
 const uniqueGuard = (fn) => {
@@ -671,7 +728,7 @@ route('DELETE', '/api/parts/:id', ({ params }) => {
 route('POST', '/api/parts/import', ({ body }) => tx(() => {
   let added = 0, updated = 0, skipped = 0;
   for (const r of body.rows || []) {
-    const pn = str(r.pn);
+    const pn = toPn(str(r.pn));
     if (!PN_RE.test(pn)) { skipped++; continue; }
     const ex = q(`SELECT id FROM parts WHERE pn = ?`).get(pn);
     if (ex) { q(`UPDATE parts SET name = ?, models = ?, note = ? WHERE id = ?`).run(str(r.name), str(r.models), str(r.note), ex.id); updated++; }
@@ -680,8 +737,8 @@ route('POST', '/api/parts/import', ({ body }) => tx(() => {
   return { added, updated, skipped };
 }));
 
-// Katalog kodu 9.01.4980 -> depo PN biçimi 09.01.4980 (ilk grup sıfırla doldurulur)
-const padPn = (code) => String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.');
+// Katalog kodu -> depo PN biçimi (9.01.4980; gruplar PN_FORMAT'a göre sıfırla doldurulur, eski 09.01.4980 yazımı da çevrilir)
+const padPn = (code) => toPn(String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.'));
 const catalog = require('./tools/catalog');
 const shortMachine = (m) => (m.name || m.title || m.code).split('-')[0].trim();
 route('GET', '/api/catalog/packages', () => catalog.packageInfo());

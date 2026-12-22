@@ -35,7 +35,11 @@ Türkiye'de olmayan veya serviste onarılmayan modeller `tools/gizli-modeller.tx
 
 `tools/populer-modeller.txt` Türkiye'de çok satılan modellerin sıralı listesidir: **Uyduğu modeller** satırında önce bunlar görünür, diğerleri **+N model daha** düğmesinin arkasında kalır.
 
-`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`09.01.1104 = S7 MaxV`).
+`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`9.01.1104 = S7 MaxV`).
+
+## PN biçimi
+
+Parça numaraları `0.00.0000` biçimindedir (örn. `9.01.4252`), Roborock kataloğu ve sayım Excel'leriyle aynı. Eski `09.01.4252` yazımıyla aramak da çalışır; eski veritabanları açılışta bir kez yeni biçime çevrilir.
 
 ## Parça adları
 
@@ -48,11 +52,17 @@ Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça
 - **Göz içeriği:** açık raf (parçalar doğrudan), kutu(lar), çekmeceli kasa (her sırada farklı çekmece sayısı olabilir, örn. `6, 6, 4, 2`) veya karışık.
 - **Karışık bölme:** parçaların tek tek dizilmediği yerler (örn. çıkma parçalar). Rafta **Düzenle** → göze tıklayın → **Karışık** → not yazın ("Saros çıkma parçaları"). **Bütün sıra boydan boya tek bölme olsun** işaretlenirse o sıra tek alan olur ("C rafı alt sıra"); diğer gözlerin numaraları değişmez, oradaki parça kayıtları kaybolmaz. Arama kutusuna notu yazınca yeri bulunur; parçaları tek tek girmek gerekmez. Geri almak için sıraya tıklayıp **Sırayı gözlere ayır**.
 - **Raf üstü** ("A raf üstü") ve **raf dibi** ("A raf dibi") ayrı konumlardır.
+- **Raf arkası** ("H raf arkası üst sıra"): sırt sırta duran iki rafın arasındaki boşluk, her kat ayrı yerdir. Raf ayarlarından (**Düzenle → Ayarlar → Raf arkasında da parça var**) açılıp kapatılır.
+- **Yerdeki alanlar** ("Yer 1"): yerde duran cihaz ve koliler için. Planda **Düzenle → Yer** ile eklenir. Alana tıklayınca adı ve orada duran cihazlar yazılır; not aramada bulunur, istenirse parça da bağlanır.
 - Konum örneği: `A-4 · Çekmece B3`, başka depoda `Yan depo › B-2 · Kutu 1`
 
 Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır; "Parça ekle" ile katalogdan parça bağlanır. İçinde parça olan bir yer silinemez (önce parçaları çıkarın).
 
 **Parça taşıma:** yer panelinde parçanın yanındaki **Taşı** (veya birden çok parça varsa **Hepsini taşı**) düğmesine basın; hedef yeri listeden arayın ya da **Rafta tıklayarak seç** deyip raftaki çekmeceye/kutuya tıklayın. Parça detayında da her yerin yanında **Taşı** vardır.
+
+**Çekmeceleri sürükle-bırak:** rafta bir çekmeceyi (kutu, açık raf) tutup başka bir çekmecenin üstüne bırakınca ikisinin içeriği yer değiştirir. Yanlışlıkla olduysa çıkan bildirimdeki **Geri al** ile düzeltilir.
+
+**Arama önerilerinin sırası:** tam PN eşleşmesi en üstte; sonra depoda yeri olan parçalar, sonra PN ailesine göre `9.01`, `9.02`, `9.06`, `8.02`, `8.06`, `8.04`, diğerleri (sıra `public/app.js` içindeki `PN_FAMILIES` listesindedir).
 
 **Son aramalar:** boş arama kutusuna tıklayınca bu bilgisayarda son açılan 10 parça listelenir.
 
