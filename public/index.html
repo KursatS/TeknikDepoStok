@@ -14,15 +14,13 @@
   <div class="brand"><span class="logo" aria-hidden="true">TD</span><span class="brand-name">TeknikDepo</span></div>
   <div class="searchbox">
     <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
-    <input id="search" type="search" placeholder="Parça adı, PN veya model ara" autocomplete="off" spellcheck="false">
-    <button id="camBtn" class="cambtn" type="button" title="Kamerayla parça tanı" aria-label="Kamerayla parça tanı">
-      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
-    </button>
+    <input id="search" type="search" placeholder="PN, parça adı veya cihaz + parça: q8 max anakart" autocomplete="off" spellcheck="false">
     <div id="results" class="results" hidden></div>
   </div>
   <nav id="tabs" class="seg" aria-label="Görünüm">
     <button type="button" data-view="depo">Raflar</button>
     <button type="button" data-view="room">Oda</button>
+    <button type="button" data-view="device">Cihaz</button>
   </nav>
   <div class="top-actions">
     <button id="menuBtn" class="btn icon ghost" type="button" title="Menü" aria-label="Menü" aria-haspopup="menu" aria-expanded="false">
@@ -36,15 +34,17 @@
   <section id="view-depo"></section>
   <section id="view-room" hidden></section>
   <section id="view-parts" hidden></section>
+  <section id="view-device" hidden></section>
   <section id="view-mobile" hidden></section>
 </main>
 <aside id="answer" class="answer" aria-label="Aranan parçanın yeri" hidden></aside>
 
 <div id="modal" class="modal" hidden><div class="panel" id="panel"></div></div>
 <div id="toast" class="toast" hidden></div>
+<script src="arama.js"></script>
 <script src="bul.js"></script>
 <script src="app.js"></script>
-<script src="camera.js"></script>
+<script src="cihaz.js"></script>
 <script type="module" src="room3d.js"></script>
 </body>
 </html>
