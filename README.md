@@ -11,14 +11,17 @@ Kapatmak için açılan siyah pencereyi kapatın. Siyah pencerede diğer bilgisa
 
 ## Ekran
 
-- **Arama:** üstteki kutuya PN, parça adı, model veya alternatif PN yazın; listeden seçin (ok tuşları + Enter). Sağda **cevap kartı** açılır: büyük yer kodu (örn. `D-2 · Çekmece A3`), rafın küçük çizimi, **3B'de göster** düğmesi. Kutunun sağındaki kamera simgesi kamerayla tanımayı açar.
+- **Arama:** üstteki kutuya PN, parça adı, model veya alternatif PN yazın; listeden seçin (ok tuşları + Enter). Sağda **cevap kartı** açılır: büyük yer kodu (örn. `D-2 · Çekmece A3`), rafın küçük çizimi, **3B'de göster** düğmesi.
 - **Raflar:** bir seferde bir raf görünür; üstteki harflerden (A, B, C…) geçilir.
 - **Oda:** deponun 3B görünümü veya kuş bakışı planı.
+- **Cihaz:** seçilen modelin bütün parçaları resimleriyle tek ekranda.
 - **⋯ menüsü:** parça listesi, depoları yönet, yedek indir, açık/koyu tema, telefon görünümü.
 - **Düzenleme:** düğme düzenlenecek şeyin üstündedir. Bir rafın **Düzenle** düğmesi yalnız o rafı, Oda ekranındaki **Düzenle** yalnız oda yerleşimini açar; işiniz bitince **Bitti**.
 
 ## Tezgâhta: teknisyen geldiğinde
 
+- **Cihaz ve parça adıyla sormak:** aramaya teknisyenin söylediği gibi yazın: `q8 max anakart`, `q8 max anakart var mı`, `s7 lidar`. Sıra, büyük harf ve Türkçe karakter fark etmez (`q8 max yan firca`). Teknisyenlerin farklı söylediği adlar (`lidar = lds`, `pil = batarya`) `tools/arama-esleri.txt` dosyasındadır; satır ekleyip sayfayı yenilemek yeterlidir.
+- **Parçanın ne olduğu bilinmiyorsa:** **Cihaz** sekmesinden (telefonda **Cihaz seç, parçaların resimlerine bak**) modeli seçin. O modelin katalogdaki bütün parçaları resimleriyle çıkar; raftakiler önce gelir ve yeri yazar. **Rafta olanlar**, kategori düğmeleri veya **İçinde ara** ile daraltın. Resme dokununca büyür; ok tuşlarıyla (telefonda kaydırarak) sıradaki parçaya geçip getirilen parçayla karşılaştırın.
 - **Cihazın modeliyle bakmak:** aramaya modeli yazın (`Q-Revo S`) ve model satırına tıklayın (Enter). O modelin raftaki bütün parçaları resimleriyle listelenir, çekmeceleri turuncu yanar. Üstteki kategori düğmeleriyle veya **İçinde ara** kutusuyla (fırça, sensör…) daraltın; teknisyenin elindeki parçayı resimden seçin.
 - **Teknisyen yanlış PN girdiyse:** söylediği PN'i aramaya yazın.
   - Katalogda eşi biliniyorsa doğrudan *"rafta yok, bizdeki karşılığı şu"* çıkar; **Kopyala** ile doğru PN'i ERP'ye yapıştırın.
@@ -101,25 +104,12 @@ Yeni bir model çıktığında parça bilgilerini ve resimlerini programa kendin
 1. Paketi hazırlayın: mevcut `export/` klasörüyle aynı biçimde bir klasör. İçinde `roborock_data.json` (parçalar, uyumlu cihazlar, alternatifler) ve `images/` klasörü olmalı. Biçim `export/SCHEMA.md` dosyasında anlatılır.
 2. **⋯ → Parça listesi → Katalog paketleri → Klasör seç ve yükle** ile o klasörü seçin. Dosyalar sunucuda `katalog/<paket adı>/` altına kopyalanır. (İsterseniz klasörü elle `katalog/` altına da koyabilirsiniz.)
 3. **Kataloğa aktar** deyin. `export/` ve tüm `katalog/` paketleri birleştirilir: yeni parçalar eklenir, var olanların resim, kategori, alternatif ve uyumlu cihaz bilgisi güncellenir. Depodaki yerler ve adlar korunur.
-4. Kamerayla tanıma kullanılıyorsa `kamera-hazirla.bat` dosyasını yeniden çalıştırın; yalnız yeni resimler taranır.
-
-## Kamerayla parça tanıma (isteğe bağlı)
-
-Teknisyenin getirdiği bilinmeyen parçayı kameraya tutunca, görüntüyü katalog fotoğraflarıyla karşılaştırıp en çok benzeyen parçaları ve depodaki yerlerini canlı gösterir. Barkod veya yazı okumaz, tamamen görsel benzerlik kullanır. Sonuç kesin değildir, aday listesidir. Cihaz modelini seçmek doğruluğu artırır.
-
-Kurulum (sunucu bilgisayarında, bir kez):
-
-1. `export/` klasörü (Roborock kataloğu) proje klasöründe olmalı.
-2. **`kamera-hazirla.bat`**: görüntü tanıma paketini kurar ve katalog fotoğraflarını tarar (internet gerekir, 30-90 dk sürebilir, kaldığı yerden devam eder).
-3. **`sertifika-olustur.bat`**: telefonda ve diğer bilgisayarlarda kamera için gereken HTTPS sertifikasını oluşturur.
-4. Sunucuyu yeniden başlatın.
 
 ## Birden fazla kişi / telefon
 
 - Uygulama bir bilgisayarda (sunucu) çalışır, diğerleri tarayıcıdan bağlanır. Veriler ortaktır, bir kişinin değişikliği diğerlerinde birkaç saniye içinde görünür.
-- Diğer bilgisayarlar: `http://SUNUCU-IP:5056`
-- Telefonlar ve kamera kullanacak diğer bilgisayarlar: `https://SUNUCU-IP:5057` (ilk açılışta "bağlantı gizli değil" uyarısı çıkar: Gelişmiş → Devam et).
-- Sunucu bilgisayarı açık ve uygulama çalışıyor olmalı. Windows güvenlik duvarının 5056 ve 5057 portlarına izin vermesi gerekir.
+- Diğer bilgisayarlar ve telefonlar: `http://SUNUCU-IP:5056`
+- Sunucu bilgisayarı açık ve uygulama çalışıyor olmalı. Windows güvenlik duvarının 5056 portuna izin vermesi gerekir.
 - Uygulamada giriş şifresi yoktur; sadece şirket ağında kullanın.
 
 ## Veri

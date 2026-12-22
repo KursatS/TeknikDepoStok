@@ -1,19 +1,16 @@
 // TeknikDepo - robot süpürge yedek parça depo yer gösterici
-// Node 22+ (yerleşik node:sqlite). Kamera tanıma için isteğe bağlı: npm install
+// Node 22+ (yerleşik node:sqlite); ek paket gerekmez
 const http = require('node:http');
-const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const PORT = Number(process.env.PORT) || 5056;
-const HTTPS_PORT = PORT + 1;
 const PUBLIC = path.join(__dirname, 'public');
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'depo.db');
 // Roborock katalog paketi (roborock_data.json + images/)
 const EXPORT_DIR = process.env.EXPORT_DIR || path.join(__dirname, 'export');
 const CATALOG_FILE = path.join(EXPORT_DIR, 'roborock_data.json');
-const CERT_DIR = path.join(__dirname, 'cert');
 
 const db = new DatabaseSync(DB_FILE);
 db.exec(`
@@ -451,6 +448,7 @@ route('GET', '/api/state', () => ({
   v: version,
   hiddenModels: listFile('gizli-modeller.txt'), // serviste görülmeyenler: listelenmez, parçalar silinmez
   modelTwins: listFile('model-esleri.txt').map((l) => l.split('=').map((x) => x.trim())).filter((x) => x.length === 2 && x[0] && x[1]),
+  searchTerms: listFile('arama-esleri.txt'), // teknisyenlerin kullandığı parça adları (lidar = lds)
   popularModels: listFile('populer-modeller.txt'), // Türkiye'de çok satılanlar, sırasıyla
   rooms: q(`SELECT * FROM rooms ORDER BY sort, id`).all(),
   racks: q(`SELECT * FROM racks ORDER BY room_id, sort, id`).all().map(rackOut),
@@ -463,7 +461,6 @@ route('GET', '/api/state', () => ({
   roomItems: q(`SELECT * FROM room_items ORDER BY id`).all(),
   pnFormat: PN_FORMAT,
   catalogAvailable: catalog.packages().length > 0,
-  camera: cameraStatus(),
 }));
 
 // --- Raf ---
@@ -771,25 +768,9 @@ route('POST', '/api/catalog/import', () => {
     }
     applyNames();
     groupsCache = null;
-    camera.partMap = null; // kamera indeksinin PN eşlemesi yenilensin
     return { added, updated, skipped, machines: data.machines.length };
   });
 });
-
-// Cihaz modelleri listesi (kamera ve filtreler için kısa adlar)
-route('GET', '/api/models', () => {
-  const names = new Map();
-  for (const m of q(`SELECT name, title, code FROM machines`).all()) {
-    const n = shortMachine(m).replace(/\s+(Black|White|Grey|Gray|Silver|黑色|白色|深灰)$/i, '').trim();
-    if (n && !/[一-鿿]/.test(n)) names.set(n.toLowerCase(), n);
-  }
-  return [...names.values()].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
-});
-
-// ---- Kamera ile görsel tanıma (isteğe bağlı; npm install + kamera-hazirla.bat gerekir) ----
-const camera = require('./tools/camera');
-function cameraStatus() { return camera.status(); }
-route('GET', '/api/camera/status', () => camera.status());
 
 // ---- HTTP ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -811,12 +792,6 @@ async function handle(req, res) {
     if (url.pathname === '/api/backup' && req.method === 'GET') {
       const stamp = new Date().toISOString().slice(0, 10);
       return send(res, 200, fs.readFileSync(DB_FILE), { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="depo-yedek-${stamp}.db"` });
-    }
-    // Kamera karesi: ham JPEG gövde -> en benzer katalog parçaları
-    if (url.pathname === '/api/identify' && req.method === 'POST') {
-      const buf = await readBody(req);
-      const out = await camera.identify(buf, { model: url.searchParams.get('model') || '', category: url.searchParams.get('category') || '' }, db);
-      return send(res, 200, out);
     }
     // Arama kaydı: ekranları yenilemesin diye sürüm sayacını artırmaz
     if (url.pathname === '/api/search-log' && req.method === 'POST') {
@@ -875,11 +850,3 @@ http.createServer(handle).listen(PORT, '0.0.0.0', () => {
   console.log(`TeknikDepo hazır: http://localhost:${PORT}`);
   if (lanIps.length) console.log(`Diğer bilgisayarlardan: ${lanIps.map((ip) => `http://${ip}:${PORT}`).join('  veya  ')}`);
 });
-
-// Telefon/başka bilgisayarda kamera için HTTPS gerekir (tarayıcı kuralı). cert/ klasöründe sertifika varsa açılır.
-const keyFile = path.join(CERT_DIR, 'key.pem'), certFile = path.join(CERT_DIR, 'cert.pem');
-if (fs.existsSync(keyFile) && fs.existsSync(certFile)) {
-  https.createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, handle)
-    .listen(HTTPS_PORT, '0.0.0.0', () => console.log(`Kamera için (telefon/diğer PC): ${lanIps.map((ip) => `https://${ip}:${HTTPS_PORT}`).join('  veya  ') || `https://localhost:${HTTPS_PORT}`}`));
-} else console.log('Not: telefonda kamera için önce "sertifika-olustur.bat" çalıştırın.');
-camera.init(db).catch(() => {});

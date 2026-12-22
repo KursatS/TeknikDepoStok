@@ -1,0 +1,45 @@
+# Teknisyenlerin söylediği ad = programdaki parça adı.
+# Soldaki yazılınca sağdaki adla kayıtlı parçalar da bulunur. Virgülle birden çok söyleyiş,
+# | ile birden çok karşılık yazılabilir. Büyük/küçük harf ve Türkçe karakter fark etmez.
+# Satır ekleyip çıkarabilirsiniz; sonra sayfayı yenilemek yeterli.
+
+# Kartlar
+ana kart, mainboard, main board, motherboard, beyin = anakart
+şarj kartı, dock kartı, istasyon kartı = istasyon kartı | şarj kartı | istasyon güç kartı
+düğme, buton, tuş = tuş kartı
+besleme kartı, power kart = güç kartı
+
+# Sensörler
+lidar, radar, lazer, lazer kafa, lazer sensör, kule = lds
+uçurum sensörü, cliff, merdiven sensörü = düşme sensörü
+çarpma sensörü = tampon
+
+# Fan ve motorlar
+vakum motoru, emiş motoru, süpürge motoru, vakum fanı, türbin = emiş fanı | fan
+dişli kutusu, şanzıman, redüktör = motoru
+ana fırça dişlisi, orta fırça motoru = ana fırça motoru
+yan fırça dişlisi = yan fırça motoru
+
+# Fırça ve paspas
+merdane, orta fırça, rulo = ana fırça | rulo fırça
+köşe fırça, kenar fırça = yan fırça
+mop, bez = paspas
+
+# Tekerler
+tekerlek = teker
+sarhoş teker, ön tekerlek, ön teker, avare teker = ön döner teker
+yürüyüş motoru, tekerlek motoru = teker motoru | teker modülü
+
+# Batarya ve istasyon
+pil, akü = batarya
+dock, baz, baz istasyonu, ünite, şarj ünitesi, şarj aleti = istasyon
+adaptör = güç adaptör
+
+# Hazneler ve gövde
+toz kutusu, toz kabı, çöp kutusu, çöp haznesi = toz haznesi
+su haznesi, su deposu, su kabı = su tankı
+pis su tankı, atık su tankı = kirli su tankı
+kasa, şase, şasi = gövde
+bumper = tampon
+hepa = filtre
+speaker = hoparlör

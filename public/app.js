@@ -43,7 +43,6 @@ const ICONS = {
   up: '<path d="M6 15l6-6 6 6"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   rotate: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
-  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   pin: '<path d="M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -70,6 +69,7 @@ const btn = (label, onclick, cls = '', ic = null, title = '') => h('button', { c
 
 // ---------- durum ----------
 let S = { rooms: [], racks: [], cells: [], places: [], placeParts: [], parts: [], aliases: [], groups: [], roomItems: [], pnFormat: [1, 2, 4], v: 0 };
+const VIEWS = ['depo', 'room', 'parts', 'device'];
 let view = store.get('view', 'depo'), query = '';
 let editRackId = null, editPlan = false; // düzenleme yalnızca düğmesine basılan rafta / planda açılır
 let found = null; // aramada seçilen: { part: id }, { place: id } (karışık bölme) veya { model, cat, text }
@@ -106,11 +106,12 @@ async function load() {
   const models = new Map();
   const hidden = new Set((S.hiddenModels || []).map(modelKey)); // serviste görülmeyen modeller
   const twins = new Map(); // "T7 Pro" parçası "S6 MaxV"ye de uyar; solda PN varsa yalnız o parçaya eklenir
-  for (const [from, to] of S.modelTwins || []) push(twins, modelKey(from), to);
+  for (const [from, to] of S.modelTwins || []) push(twins, modelKey(oldPn(from)), to);
   for (const p of S.parts) {
     p._pn = norm(p.pn); p._nm = norm(p.name); p._md = norm(p.models);
     p._al = (idx.aliasesOf.get(p.id) || []).map((a) => norm(a.alias));
     p._hay = [p._pn, p._nm, norm(p.en), p._md, ...p._al].join(' '); // İngilizce adla da bulunur: "main brush"
+    indexPart(p, (idx.aliasesOf.get(p.id) || []).map((a) => a.alias));
     p._rg = REGION.test(p.name) ? 0 : 1; // Turkey / Global sürümler önce
     p._fam = pnFamily(p.pn); // depoda en çok bulunan PN aileleri önce
     p._mk = new Set();
@@ -125,6 +126,7 @@ async function load() {
   idx.modelName = new Map(idx.models.map(([k, m]) => [k, m.label]));
   idx.popular = new Map((S.popularModels || []).map((name, i) => [modelKey(name), i]));
   idx.shelfCache = new Map();
+  idx.terms = readTerms(S.searchTerms);
   render();
   renderAnswer();
   if (reopen && isOpen()) reopen();
@@ -207,16 +209,17 @@ const pnFamily = (pn) => { const i = PN_FAMILIES.findIndex((f) => pn.startsWith(
 // ---------- arama (PN, ad, model, alternatif PN) ----------
 function matchParts(qs) {
   qs = oldPn(qs);
-  let toks = String(qs || '').split(/\s+/).map(norm).filter(Boolean);
-  if (!toks.length) return [];
   const n = norm(qs);
+  if (!n) return [];
   const hasPlace = (p) => groupOf(p.id).some((id) => placesOfPart(id).length);
   // sıra: tam PN eşleşmesi > depoda yeri olan > PN ailesi (9.01, 9.02, 9.06, 8.02, 8.06, 8.04, diğerleri) > PN başı > Turkey/Global sürüm
+  // cihaz + parça yazıldıysa ("q8 max anakart") yeri olanlar içinde adı tam uyan önce gelir, aile sırası ondan sonra
   const match = (p) => (p._pn === n || p._al.includes(n) ? 0 : p._pn.startsWith(n) ? 1 : p._al.some((a) => a.startsWith(n)) ? 2 : 3);
-  const score = (p) => { const m = match(p); return (m ? 1000 : 0) + (hasPlace(p) ? 0 : 100) + p._fam * 10 + m * 2 + p._rg; };
-  const pm = parseModelQuery(qs);
-  if (pm) toks = pm.rest; // model adı harf harf değil, bütün olarak aranır ("S" her şeye uymasın)
-  return S.parts.filter((p) => (!pm || p._mk.has(pm.key)) && toks.every((t) => p._hay.includes(t)))
+  const pm = parseModelQuery(qs); // model adı harf harf değil, bütün olarak aranır ("S" her şeye uymasın)
+  const text = partMatcher(pm ? pm.rest.join(' ') : qs);
+  const byName = (p) => (pm && !text.empty ? text.rank(p) : 0);
+  const score = (p) => { const m = match(p); return (m ? 10000 : 0) + (hasPlace(p) ? 0 : 1000) + byName(p) * 100 + p._fam * 10 + m * 2 + p._rg; };
+  return S.parts.filter((p) => (!pm || p._mk.has(pm.key)) && text.test(p))
     .map((p) => [score(p), p]).sort((a, b) => a[0] - b[0] || a[1].pn.localeCompare(b[1].pn)).map((x) => x[1]);
 }
 // Ekranda yanan yerler: yalnızca aramada seçilen parçanın (yoksa alternatifinin) yerleri
@@ -267,7 +270,7 @@ const modelRow = (m) => h('div', { class: 'res model', onmousedown: (e) => { e.p
   h('div', { class: 'thumb area' }, icon('layers')),
   h('div', { class: 'res-main' },
     h('div', { class: 'res-top' }, h('span', { class: 'pn' }, m.label + (m.text ? ` · "${m.text}"` : '')), h('span', { class: 'res-name' }, 'modelin parçaları')),
-    h('div', { class: 'res-where' }, icon('pin'), `Rafta ${m.n} parça, resimleriyle göster`)));
+    h('div', { class: 'res-where' }, icon('pin'), m.n ? `Rafta ${m.n} parça, resimleriyle göster` : `Rafta yok · katalogda ${m.all} parça`)));
 function renderResults() {
   const box = $('#results');
   resSel = 0; resItems = [];
@@ -320,6 +323,7 @@ function gotoPart(p) {
   showFound({ part: p.id });
 }
 function gotoModel(key, text = '') {
+  if (!modelList({ model: key, text }).length) return openDevice({ model: key, text, shelf: false }); // rafta yoksa katalogdaki resimler
   $('#search').value = query = idx.modelName.get(key);
   showFound({ model: key, cat: '', text });
 }
@@ -336,7 +340,7 @@ function showFound(f) {
   focusOn([...hitLocs()][0]);
   // aynı raf ekrandaysa rafı baştan çizme (yüzlerce resim yeniden yüklenip ekran takılıyordu); yalnız vurgular güncellenir
   const same = view === 'depo' && !mobile && before[0] === roomId && before[1] === rackSel && before[2] === document.body.classList.contains('has-answer') && document.querySelector('#view-depo .rack-scroll');
-  if (view === 'parts') switchView('depo'); else if (same) markRackTabs(); else render();
+  if (view === 'parts' || view === 'device') switchView('depo'); else if (same) markRackTabs(); else render();
   refreshSearch(true);
 }
 // Verilen yerin deposunu ve rafını ekrana getir
@@ -387,7 +391,7 @@ function renderAnswer() {
   if (model) {
     box.replaceChildren(
       h('div', { class: 'answer-h' }, h('div', { class: 'grow' }, h('div', { class: 'answer-name big' }, idx.modelName.get(model.model)), h('div', { class: 'answer-pn' }, `Rafta ${shelfForModel(model.model).length} parça · raflarda turuncu yanıyor`)), close),
-      h('div', { class: 'mloc-actions top' }, btn('3B’de göster', () => show3d(null), 'small', 'cube')),
+      h('div', { class: 'mloc-actions top' }, btn('Bütün parçalar, büyük resimler', () => openDevice({ model: model.model, cat: '', text: model.text }), 'small primary', 'layers'), btn('3B’de göster', () => show3d(null), 'small', 'cube')),
       modelView(model, {
         onOpen: (part) => { const back = { ...model }; gotoPart(part); found.back = back; renderAnswer(); },
         onChange: () => { refreshSearch(false); if (view === 'depo') renderDepo(); else if (view === 'room') renderRoom(); },
@@ -404,7 +408,7 @@ function renderAnswer() {
     : [...suggestBlock(p, { onShow: gotoPart, canEdit: true, rerender: renderAnswer }), btn('Bu parçaya raf yeri ver', () => addPartTo(p, () => gotoPart(p)), 'small', 'plus')];
   const back = found.back;
   box.replaceChildren(...[
-    back ? h('button', { type: 'button', class: 'linkbtn backlink', onclick: () => { $('#search').value = query = idx.modelName.get(back.model); showFound(back); } }, `← ${idx.modelName.get(back.model)} parçaları`) : null,
+    back ? h('button', { type: 'button', class: 'linkbtn backlink', onclick: () => { if (back.device) { const y = back.y; openDevice(back); window.scrollTo(0, y || 0); return; } $('#search').value = query = idx.modelName.get(back.model); showFound(back); } }, `← ${idx.modelName.get(back.model)} parçaları`) : null,
     h('div', { class: 'answer-h' }, p ? thumb(p, 56) : null,
       h('div', { class: 'grow' }, h('div', { class: 'answer-name' }, p ? p.name : area.title), h('div', { class: 'answer-pn' }, p ? p.pn : area.sub)),
       close),
@@ -419,11 +423,11 @@ function switchView(v) {
   if (v !== view) { editRackId = null; editPlan = false; selRoom = null; }
   view = v; store.set('view', v);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-  for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== v;
+  for (const n of VIEWS) $('#view-' + n).hidden = n !== v;
   render();
   if (v === 'depo') applyHighlight(true);
 }
-function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room: renderRoom, parts: renderParts })[view](); }
+function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room: renderRoom, parts: renderParts, device: renderDevice })[view](); }
 
 // Depo sekmeleri (Raflar ve Oda görünümlerinin üstünde)
 function roomBar() {
@@ -1455,8 +1459,7 @@ async function catalogSheet() {
       : h('div', { class: 'fhint', style: 'margin-bottom:16px' }, 'Henüz paket yok.'),
     field('Yeni paketin adı', h('div', { class: 'row' }, name, btn('Klasör seç ve yükle', () => dir.click(), 'primary', 'upload'), dir)),
     bar, status,
-    h('div', { class: 'actions' }, btn('Kataloğa aktar', () => importCatalog(true), '', 'download'), h('span', { class: 'grow' }),
-      h('span', { class: 'fhint' }, 'Kamerayla tanıma için sonra kamera-hazirla.bat dosyasını yeniden çalıştırın; yalnız yeni resimler işlenir.'))), catalogSheet);
+    h('div', { class: 'actions' }, btn('Kataloğa aktar', () => importCatalog(true), '', 'download'), )), catalogSheet);
 }
 const imgUrl = (rel) => '/img/' + rel.split('/').map(encodeURIComponent).join('/');
 function thumb(p, size = 44) {
@@ -1615,7 +1618,7 @@ function setUi(m) {
   mobile = m; store.set('ui', m ? 'sade' : 'tam');
   document.body.classList.toggle('mobile', mobile);
   $('#view-mobile').hidden = !mobile;
-  if (!mobile) { mPart = null; for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view; }
+  if (!mobile) { mPart = null; for (const n of VIEWS) $('#view-' + n).hidden = n !== view; }
   window.scrollTo(0, 0);
   render();
   renderAnswer();
@@ -1703,18 +1706,19 @@ function mRow(p) {
 }
 const mAreaRow = (a) => h('button', { type: 'button', class: 'mres', onclick: () => openM({ place: a.place }) },
   h('div', { class: 'thumb area', style: 'width:52px;height:52px' }, icon('box')),
-  h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, a.cell.note), h('div', { class: 'mres-pn' }, 'Karışık bölme'),
+  h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, a.title), h('div', { class: 'mres-pn' }, a.sub),
     h('div', { class: 'mres-where' }, icon('pin'), locCode(a.place))));
-const mModelRow = (m) => h('button', { type: 'button', class: 'mres model', onclick: () => openM({ model: m.key, cat: '', text: m.text }) },
+const mModelRow = (m) => h('button', { type: 'button', class: 'mres model', onclick: () => openMDevice(m) },
   h('div', { class: 'thumb area', style: 'width:52px;height:52px' }, icon('layers')),
   h('div', { class: 'mres-main' }, h('div', { class: 'mres-title' }, m.label + (m.text ? ` · "${m.text}"` : '')), h('div', { class: 'mres-pn' }, 'Modelin parçaları'),
-    h('div', { class: 'mres-where' }, icon('pin'), `Rafta ${m.n} parça, resimleriyle göster`)));
+    h('div', { class: 'mres-where' }, icon('pin'), m.n ? `Rafta ${m.n} parça, resimleriyle göster` : `Rafta yok · katalogda ${m.all} parça`)));
+const openMDevice = (m) => openM({ model: m.key, cat: '', text: m.text || '', shelf: m.n === 0 ? false : store.get('mShelf', false) });
 function mList() {
   const box = $('#mlist'); if (!box) return;
   if (!mq.trim()) {
     const rec = store.get('recent', []).map((id) => idx.part.get(id)).filter(Boolean);
     box.replaceChildren(...(rec.length ? [h('div', { class: 'mhead' }, icon('clock'), 'Son aramalar'), ...rec.map(mRow)]
-      : [h('div', { class: 'mempty' }, 'Parça adı, PN veya model yazın. Örn: ana fırça, saros, 4980')]));
+      : [h('div', { class: 'mempty' }, 'Parça adı, PN veya model yazın. Örn: q8 max anakart, ana fırça, 4980')]));
     const gone = missingEntries().length;
     if (gone) box.append(h('button', { type: 'button', class: 'btn mbig', onclick: showMissing }, `Yerinde bulunamayanlar (${gone})`));
     return;
@@ -1724,14 +1728,14 @@ function mList() {
   if (!models.length && !areas.length && !list.length) box.append(h('div', { class: 'mempty' }, 'Eşleşen parça yok'));
   if (list.length > 40) box.append(h('div', { class: 'mempty' }, `İlk 40 sonuç gösteriliyor (${list.length}). Aramayı daraltın.`));
 }
-function openM(target) {
+function openM(target, replace = false) {
   mPart = target; mFlown = null; m3d = false;
-  history.pushState({ mpart: target }, '');
+  history[replace ? 'replaceState' : 'pushState']({ mpart: target }, '');
   document.activeElement?.blur();
   renderMobile(); window.scrollTo(0, 0);
 }
 function openMPart(p) { rememberSearch(p); openM(p.id); }
-window.addEventListener('popstate', (e) => { if (!mobile) return; mPart = e.state?.mpart ?? null; m3d = false; closeModal(); renderMobile(); });
+window.addEventListener('popstate', (e) => { if (!mobile) return; closePhotos(); mPart = e.state?.mpart ?? null; m3d = false; closeModal(); renderMobile(); if (mPart?.model) window.scrollTo(0, mPart.y || 0); });
 
 function holdToToggleEdit(el) {
   let t = null;
@@ -1753,7 +1757,8 @@ function renderMobile() {
   const areaPlace = mPart?.place != null && idx.place.has(mPart.place) ? mPart.place : null;
   const area = areaPlace != null ? areaInfo(areaPlace) : null;
   const model = mPart?.model && idx.modelName.has(mPart.model) ? mPart : null;
-  const open = p || area || model;
+  const pickDevice = !!mPart?.pick;
+  const open = p || area || model || pickDevice;
   const wide = window.innerWidth > 760;
   const top = h('div', { class: 'mtop' },
     open ? h('button', { type: 'button', class: 'btn ghost mback', onclick: () => history.back() }, icon('left'), 'Geri')
@@ -1761,26 +1766,31 @@ function renderMobile() {
     h('span', { class: 'grow' }),
     mEdit || wide ? btn('Tam görünüm', () => setUi(false), 'ghost small') : null);
   if (!open) {
-    const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'Parça ara', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+    const inp = h('input', { id: 'msearch', type: 'search', value: mq, placeholder: 'Örn: q8 max anakart', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
     const clr = h('button', { type: 'button', class: 'mclear', 'aria-label': 'Temizle', hidden: !mq, onclick: () => { mq = ''; inp.value = ''; clr.hidden = true; mList(); inp.focus(); } }, icon('x'));
     inp.addEventListener('input', () => { mq = inp.value; clr.hidden = !mq; mList(); });
     inp.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       const m = matchParts(mq), models = modelSuggestions(mq);
-      if (models.length === 1) openM({ model: models[0].key, cat: '', text: models[0].text }); else if (m.length === 1) openMPart(m[0]); else inp.blur();
+      if (models.length === 1) openMDevice(models[0]); else if (m.length === 1) openMPart(m[0]); else inp.blur();
     });
     root.replaceChildren(top, h('div', { class: 'msearch' }, icon('search'), inp, clr),
+      btn('Cihaz seç, parçaların resimlerine bak', () => openM({ pick: true }), 'mbig', 'layers'),
       h('div', { id: 'mlist', class: 'mlist' }));
     mList();
+    return;
+  }
+  if (pickDevice) {
+    root.replaceChildren(top, h('div', { class: 'mpart' }, h('div', { class: 'mname big' }, 'Hangi cihaz?')), devicePicker((key) => openMDevice({ key })));
     return;
   }
   if (model) {
     const show = () => {
       root.replaceChildren(top,
-        h('div', { class: 'mpart' }, h('div', {}, h('div', { class: 'mname big' }, idx.modelName.get(model.model)), h('div', { class: 'mpn' }, `Rafta ${shelfForModel(model.model).length} parça`))),
+        h('div', { class: 'mpart' }, h('div', {}, h('div', { class: 'mname big' }, idx.modelName.get(model.model)), h('div', { class: 'mpn' }, `Katalogda ${partsForModel(model.model).length} parça · rafta ${shelfForModel(model.model).length}`))),
         m3d ? h('div', { class: 'm3d' }, h('div', { class: 'mhint' }, 'Tek parmak: döndür · iki parmak: yakınlaştır / kaydır'), room3dHost || (room3dHost = h('div', { class: 'room3d' })))
-          : btn('Hepsini 3B’de göster', () => { m3d = true; renderMobile(); }, 'mbig', 'cube'),
-        modelView(model, { onOpen: openMPart, onChange: () => m3d && window.Room3D?.setHits(new Set(modelList(model).flatMap((x) => placesOfPart(x.id)))) }));
+          : !shelfForModel(model.model).length ? '' : btn('Hepsini 3B’de göster', () => { m3d = true; renderMobile(); }, 'mbig', 'cube'),
+        mobileDevice(model, { onChange: () => m3d && window.Room3D?.setHits(new Set(modelList(model).flatMap((x) => placesOfPart(x.id)))) }));
       if (m3d) mount3d(new Set(modelList(model).flatMap((x) => placesOfPart(x.id))), false);
     };
     show();
@@ -1886,6 +1896,6 @@ setInterval(async () => {
 }, 4000);
 
 document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view;
+for (const n of VIEWS) $('#view-' + n).hidden = n !== view;
 document.body.classList.toggle('mobile', mobile); $('#view-mobile').hidden = !mobile;
 load();
