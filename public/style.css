@@ -621,3 +621,11 @@ button.fit.more { cursor: pointer; color: var(--accent-ink); }
 .place.dragging { opacity: .45; outline: 2px dashed var(--accent); outline-offset: -2px; }
 .place.drop { outline: 3px solid var(--accent); outline-offset: -3px; background: color-mix(in srgb, var(--accent) 18%, transparent) !important; }
 .toast-btn { margin-left: 12px; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+
+/* ---------- çekmece etiketi ---------- */
+.lblnote { font-size: 14px; color: var(--ink-2); background: var(--sunk); border-radius: var(--r1); padding: 8px 12px; margin: 0 0 12px; }
+.empty + .lblnote { max-width: 620px; margin: 12px auto 0; text-align: center; }
+.lblwarn { font-size: 14px; color: var(--danger); margin: 0 0 12px; }
+.lblwarn summary { cursor: pointer; }
+.lblwarn ul { margin: 6px 0 0; padding-left: 20px; color: var(--ink-2); max-height: 200px; overflow: auto; }
+.lblerr { font-size: 13px; color: var(--danger); }

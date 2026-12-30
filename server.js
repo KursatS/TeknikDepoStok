@@ -740,6 +740,7 @@ route('POST', '/api/parts/import', ({ body }) => tx(() => {
 // Katalog kodu -> depo PN biçimi (9.01.4980; gruplar PN_FORMAT'a göre sıfırla doldurulur, eski 09.01.4980 yazımı da çevrilir)
 const padPn = (code) => toPn(String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.'));
 const catalog = require('./tools/catalog');
+const etiket = require('./tools/etiket');
 const shortMachine = (m) => (m.name || m.title || m.code).split('-')[0].trim();
 route('GET', '/api/catalog/packages', () => catalog.packageInfo());
 route('POST', '/api/catalog/import', () => {
@@ -834,6 +835,12 @@ async function handle(req, res) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, buf);
       return send(res, 200, { ok: true });
+    }
+    // Çekmece etiketi: sayım Excel'i (ham gövde) -> satırlar; seçilen satırlar -> PDF. Veritabanına dokunmaz.
+    if (url.pathname === '/api/etiket/excel' && req.method === 'POST') return send(res, 200, etiket.readExcel(await readBody(req, 40e6)));
+    if (url.pathname === '/api/etiket/pdf' && req.method === 'POST') {
+      const { labels } = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      return send(res, 200, etiket.makePdf(labels), { 'Content-Type': 'application/pdf' });
     }
     if (url.pathname.startsWith('/api/')) {
       const raw = (await readBody(req)).toString('utf8');

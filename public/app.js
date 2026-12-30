@@ -63,6 +63,7 @@ const ICONS = {
   pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
   left: '<path d="M15 6l-6 6 6 6"/>',
   right: '<path d="M9 6l6 6-6 6"/>',
+  tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
 };
 const icon = (n, cls = '') => h('span', { class: 'ic ' + cls, 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>` });
@@ -419,11 +420,11 @@ function switchView(v) {
   if (v !== view) { editRackId = null; editPlan = false; selRoom = null; }
   view = v; store.set('view', v);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-  for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== v;
+  for (const n of ['depo', 'room', 'parts', 'labels']) $('#view-' + n).hidden = n !== v;
   render();
   if (v === 'depo') applyHighlight(true);
 }
-function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room: renderRoom, parts: renderParts })[view](); }
+function render() { if (mobile) return renderMobile(); ({ depo: renderDepo, room: renderRoom, parts: renderParts, labels: renderLabels })[view](); }
 
 // Depo sekmeleri (Raflar ve Oda görünümlerinin üstünde)
 function roomBar() {
@@ -1615,7 +1616,7 @@ function setUi(m) {
   mobile = m; store.set('ui', m ? 'sade' : 'tam');
   document.body.classList.toggle('mobile', mobile);
   $('#view-mobile').hidden = !mobile;
-  if (!mobile) { mPart = null; for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view; }
+  if (!mobile) { mPart = null; for (const n of ['depo', 'room', 'parts', 'labels']) $('#view-' + n).hidden = n !== view; }
   window.scrollTo(0, 0);
   render();
   renderAnswer();
@@ -1833,6 +1834,7 @@ function openMenu() {
   $('#menu').replaceChildren(
     item('Parça listesi', 'layers', () => { if (found) clearSearch(); switchView('parts'); }),
     item('Yerinde bulunamayanlar' + (missingEntries().length ? ` (${missingEntries().length})` : ''), 'search', showMissing),
+    item('Çekmece etiketi oluştur', 'tag', () => { if (found) clearSearch(); switchView('labels'); }),
     item('Depoları yönet', 'gear', editRooms),
     item('Yedek indir', 'download', () => h('a', { href: '/api/backup', download: '' }).click()),
     item(dark ? 'Açık tema' : 'Koyu tema', dark ? 'sun' : 'moon', () => applyTheme(dark ? 'light' : 'dark')),
@@ -1886,6 +1888,6 @@ setInterval(async () => {
 }, 4000);
 
 document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-for (const n of ['depo', 'room', 'parts']) $('#view-' + n).hidden = n !== view;
+for (const n of ['depo', 'room', 'parts', 'labels']) $('#view-' + n).hidden = n !== view;
 document.body.classList.toggle('mobile', mobile); $('#view-mobile').hidden = !mobile;
 load();

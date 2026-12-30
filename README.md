@@ -88,6 +88,8 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 
 **Sayım dosyasını aktarma:** `python tools/sayim-aktar.py` (deneme, hiçbir şey değiştirmez) ve `--apply` (uygular). Sunucu çalışırken DEPO_SAYIM.xlsx'teki raf konumlarına göre parçaları gözlere koyar; katalogda olmayanları ekler, uygun olmayan satırları `DEPO_SAYIM_RAPOR.txt` dosyasına yazar. Seçenekler dosyanın başındaki açıklamada.
 
+**Çekmece etiketi:** **⋯ → Çekmece etiketi oluştur** ile depo sayım Excel'ini (`.xlsx`) seçin; PDF olarak rafın tamamını, tek çekmeceyi (satırdaki **PDF**) veya işaretlediğiniz çekmeceleri indirin. Sayfa 4×4 inçtir, üstte ve altta birer etiket (4×2 inç) vardır: PN, isim, Code 128 barkod ve tarih. **Yazdırırken kağıt 4×4 inç, ölçek %100 olmalı.** PN, ad ve konum sütunları başlıklarından bulunur; başlık yoksa B, C, D sütunları okunur. Excel yalnız okunur, depodaki kayıtlar değişmez.
+
 **Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca büyük yer kodu, rafın önden çizimi ve gözün içindeki çekmece dizilimi görünür (bulunan yer turuncu); **3B'de göster** odayı o çekmeceye bakarak açar. Telefonun geri tuşu listeye döner.
 
 **Telefonda gizli düzenleme:** ana ekranda sol üstteki **TD** logosuna 2 saniye basılı tutun. Parça sayfasında **Yerini değiştir**, **Buradan çıkar** ve **Başka yere de ekle** düğmeleri, üstte de **Tam görünüm** çıkar. Yer seçmek üç dokunuştur: raf → göz → çekmece. Aynı şekilde tekrar basılı tutunca gizlenir.
