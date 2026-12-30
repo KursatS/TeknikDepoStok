@@ -52,6 +52,8 @@ Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça
 - **Göz içeriği:** açık raf (parçalar doğrudan), kutu(lar), çekmeceli kasa (her sırada farklı çekmece sayısı olabilir, örn. `6, 6, 4, 2`) veya karışık.
 - **Karışık bölme:** parçaların tek tek dizilmediği yerler (örn. çıkma parçalar). Rafta **Düzenle** → göze tıklayın → **Karışık** → not yazın ("Saros çıkma parçaları"). **Bütün sıra boydan boya tek bölme olsun** işaretlenirse o sıra tek alan olur ("C rafı alt sıra"); diğer gözlerin numaraları değişmez, oradaki parça kayıtları kaybolmaz. Arama kutusuna notu yazınca yeri bulunur; parçaları tek tek girmek gerekmez. Geri almak için sıraya tıklayıp **Sırayı gözlere ayır**.
 - **Raf üstü** ("A raf üstü") ve **raf dibi** ("A raf dibi") ayrı konumlardır.
+- **Raf arkası** ("H raf arkası üst sıra"): sırt sırta duran iki rafın arasındaki boşluk, her kat ayrı yerdir. Raf ayarlarından (**Düzenle → Ayarlar → Raf arkasında da parça var**) açılıp kapatılır.
+- **Yerdeki alanlar** ("Yer 1"): yerde duran cihaz ve koliler için. Planda **Düzenle → Yer** ile eklenir. Alana tıklayınca adı ve orada duran cihazlar yazılır; not aramada bulunur, istenirse parça da bağlanır.
 - Konum örneği: `A-4 · Çekmece B3`, başka depoda `Yan depo › B-2 · Kutu 1`
 
 Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır; "Parça ekle" ile katalogdan parça bağlanır. İçinde parça olan bir yer silinemez (önce parçaları çıkarın).
