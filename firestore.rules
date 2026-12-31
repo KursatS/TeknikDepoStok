@@ -1,0 +1,9 @@
+rules_version = '2';
+// Tarayıcılar yalnız okur, o da yönetici yetki verdiyse. Bütün değişiklikler sunucudan (netlify/functions/api.mjs) geçer.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function yetkili() { return request.auth != null && request.auth.token.rol in ['bakan', 'duzenleyen', 'yonetici']; }
+    match /depo/yer { allow get: if yetkili(); }
+    match /katalog/{belge} { allow get: if yetkili() && belge.matches('.*-liste-[0-9]+'); }
+  }
+}

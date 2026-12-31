@@ -1,0 +1,20 @@
+[build]
+  command = "node bulut/derle.js"
+  publish = "bulut/yayin"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# server.js ve tools/ paketlenmeden, olduğu gibi yanına konur (kendi dosyalarını okuyor)
+[functions]
+  node_bundler = "nft"
+  included_files = ["server.js", "bulut/depo.js", "tools/**"]
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"

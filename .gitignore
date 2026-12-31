@@ -34,3 +34,15 @@ katalog/
 *.7z
 *.zip
 *.rar
+
+# Bulut sürümü: Firebase gizli anahtarı ASLA repoya girmez; hazırlanan sayfa ve resimler
+firebase-anahtar.json
+*firebase-adminsdk*.json
+.env*
+.netlify/
+.firebase/
+.firebaserc
+firebase-debug.log
+firestore-debug.log
+bulut/yayin/
+bulut/resim/

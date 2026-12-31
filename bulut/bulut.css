@@ -1,0 +1,15 @@
+/* Bulut sürümünün giriş ve kullanıcı ekranları */
+.giris { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: var(--bg); }
+.giris[hidden] { display: none; }
+.giris form { display: grid; gap: 14px; width: min(360px, 100%); padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow); }
+.giris [hidden] { display: none; }
+.giris-alan { display: grid; gap: 5px; font-weight: 550; }
+.giris-alan input { width: 100%; height: 42px; font-size: 16px; }
+.giris .btn { height: 42px; }
+.giris-not { margin: 0; color: var(--danger); }
+.giris-not:empty { display: none; }
+.kullanicilar { display: grid; gap: 12px; }
+.kullanici, .kullanici-ekle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kullanici { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.kullanici > span { flex: 1 1 180px; overflow-wrap: anywhere; }
+.kullanici-ekle input { flex: 1 1 180px; }

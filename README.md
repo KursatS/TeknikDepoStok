@@ -135,3 +135,33 @@ Kurulum (sunucu bilgisayarında, bir kez):
 ## Veri
 
 Tüm veriler `depo.db` dosyasında tutulur (repoya girmez). Yedek için **⋯ → Yedek indir** seçeneğini veya bu dosyayı kopyalamayı kullanın.
+
+## Bulut sürümü (Netlify + Firebase)
+
+Aynı uygulamanın internetten, girişle açılan hali. Ofisteki `baslat.bat` sürümü değişmez, ayrı çalışır; **iki sürümün verisi birbirine eşitlenmez**, buluta geçtikten sonra kayıtlar yalnız bulutta yapılmalıdır.
+
+| Parça | Nerede |
+| --- | --- |
+| Ekranlar ve kayıt işlemleri | Netlify (`netlify/functions/api.mjs`, kurallar yine `server.js`'te) |
+| Raf, yer ve parça verisi | Firestore (`bulut/depo.js`) |
+| Giriş | Firebase Authentication |
+| Resimler | Firebase Hosting (adresini bilen herkes açabilir; adresler tahmin edilemez) |
+
+**Yetkiler:** *Yalnız bakar*, *Düzenler*, *Yönetici*. Yönetici diğer kullanıcıları **⋯ → Kullanıcılar** ekranından ekler. Kendi kendine kaydolan biri hiçbir veriyi göremez.
+
+### Kurulum (bir kez)
+
+1. [Firebase konsolunda](https://console.firebase.google.com) proje açın (ücretsiz Spark planı yeter).
+2. **Authentication → Sign-in method → Email/Password**'ü açın. **Firestore Database → Create database**: *production mode*, konum `nam5 (United States)` (Netlify sunucusuna yakın olduğu için kayıtlar hızlı olur). **Hosting → Get started**'a girip adımları geçin.
+3. **Project settings → Service accounts → Generate new private key**. İnen dosyayı `firebase-anahtar.json` adıyla proje klasörüne koyun. **Bu dosyayı kimseyle paylaşmayın, GitHub'a yüklemeyin.**
+4. Ofis bilgisayarında programı `baslat.bat` ile bir kez açıp kapatın, sonra **`bulut-yukle.bat`** dosyasını çalıştırın. Firebase girişi için tarayıcı açar, resimleri küçültüp yükler, `depo.db`'yi aktarır (dosyayı değiştirmez) ve yönetici hesabını sorar.
+5. [Netlify](https://app.netlify.com)'da **Add new project → Import an existing project → GitHub** ile bu depoyu seçin. Ortam değişkenleri:
+   - `FIREBASE_ANAHTAR`: `firebase-anahtar.json` dosyasının bütün içeriği (gizli olarak işaretleyin)
+   - `FIREBASE_WEB_ANAHTAR`: Firebase'de **Project settings → General → Web API Key**
+
+### Sonradan
+
+- **Yeni katalog paketi:** paketi ofiste `katalog/` altına koyup `bulut-yukle.bat --katalog` çalıştırın. Buluttaki yerler korunur.
+- **Sözlük (`tools/sozluk-*.txt`) değişikliği** bulutta `bulut-yukle.bat --katalog` çalıştırılınca uygulanır.
+- **Yedek:** **⋯ → Yedek indir** ofisteki sürümle de açılabilen bir `depo.db` verir.
+- **Ücretsiz sınırlar:** Netlify'da `main`'e her birleştirme bir yayın sayılır (15 kredi, ayda 300 kredi). Kredi biterse site ay sonuna kadar kapanır.
