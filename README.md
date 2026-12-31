@@ -144,20 +144,21 @@ Aynı uygulamanın internetten, girişle açılan hali. Ofisteki `baslat.bat` s�
 | --- | --- |
 | Ekranlar ve kayıt işlemleri | Netlify (`netlify/functions/api.mjs`, kurallar yine `server.js`'te) |
 | Raf, yer ve parça verisi | Firestore (`bulut/depo.js`) |
-| Giriş | Firebase Authentication |
+| Giriş | Tarayıcının kullanıcı adı / şifre penceresi (`netlify/giris.mjs`) |
 | Resimler | Firebase Hosting (adresini bilen herkes açabilir; adresler tahmin edilemez) |
 
-**Yetkiler:** *Yalnız bakar*, *Düzenler*, *Yönetici*. Yönetici diğer kullanıcıları **⋯ → Kullanıcılar** ekranından ekler. Kendi kendine kaydolan biri hiçbir veriyi göremez.
+**Giriş:** adres açılınca tarayıcı kullanıcı adı ve şifre sorar; herkes aynı bilgiyi kullanır ve giren herkes değişiklik yapabilir. Şifre kodda yazmaz, Netlify'daki `GIRIS_KULLANICI` ve `GIRIS_SIFRE` değişkenlerindedir. Değiştirince **Deploys → Trigger deploy** ile yeniden yayınlayın; açık kalan ekranlar kapatılana kadar okumaya devam eder.
 
 ### Kurulum (bir kez)
 
 1. [Firebase konsolunda](https://console.firebase.google.com) proje açın (ücretsiz Spark planı yeter).
-2. **Authentication → Sign-in method → Email/Password**'ü açın. **Firestore Database → Create database**: *production mode*, konum `nam5 (United States)` (Netlify sunucusuna yakın olduğu için kayıtlar hızlı olur). **Hosting → Get started**'a girip adımları geçin.
+2. **Authentication → Get started** deyin (yöntem seçmeniz gerekmez; sayfanın veriyi okuma izni için kullanılır). **Firestore Database → Create database**: *production mode*, konum `nam5 (United States)` (Netlify sunucusuna yakın olduğu için kayıtlar hızlı olur). **Hosting → Get started**'a girip adımları geçin.
 3. **Project settings → Service accounts → Generate new private key**. İnen dosyayı `firebase-anahtar.json` adıyla proje klasörüne koyun. **Bu dosyayı kimseyle paylaşmayın, GitHub'a yüklemeyin.**
-4. Ofis bilgisayarında programı `baslat.bat` ile bir kez açıp kapatın, sonra **`bulut-yukle.bat`** dosyasını çalıştırın. Firebase girişi için tarayıcı açar, resimleri küçültüp yükler, `depo.db`'yi aktarır (dosyayı değiştirmez) ve yönetici hesabını sorar.
+4. Ofis bilgisayarında programı `baslat.bat` ile bir kez açıp kapatın, sonra **`bulut-yukle.bat`** dosyasını çalıştırın. Firebase girişi için tarayıcı açar, resimleri küçültüp yükler ve `depo.db`'yi aktarır (dosyayı değiştirmez).
 5. [Netlify](https://app.netlify.com)'da **Add new project → Import an existing project → GitHub** ile bu depoyu seçin. Ortam değişkenleri:
    - `FIREBASE_ANAHTAR`: `firebase-anahtar.json` dosyasının bütün içeriği (gizli olarak işaretleyin)
    - `FIREBASE_WEB_ANAHTAR`: Firebase'de **Project settings → General → Web API Key**
+   - `GIRIS_KULLANICI` ve `GIRIS_SIFRE`: sitenin kullanıcı adı ve şifresi. Site internete açık olduğu için uzun ve tahmin edilmesi zor bir şifre seçin.
 
 ### Sonradan
 

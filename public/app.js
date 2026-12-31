@@ -1846,8 +1846,7 @@ function openMenu() {
     item('Depoları yönet', 'gear', editRooms),
     item('Yedek indir', 'download', () => (window.TD_BULUT ? window.TD_BULUT.yedek() : h('a', { href: '/api/backup', download: '' }).click())),
     item(dark ? 'Açık tema' : 'Koyu tema', dark ? 'sun' : 'moon', () => applyTheme(dark ? 'light' : 'dark')),
-    item('Telefon görünümü', 'phone', () => setUi(true)),
-    ...(window.TD_BULUT?.menu() || []).map((x) => item(...x)));
+    item('Telefon görünümü', 'phone', () => setUi(true)));
   $('#menu').hidden = false; $('#menuBtn').setAttribute('aria-expanded', 'true');
 }
 

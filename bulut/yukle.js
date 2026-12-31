@@ -68,7 +68,7 @@ async function main() {
   const anahtar = demo ? { project_id: 'demo-teknikdepo' } : JSON.parse(fs.readFileSync(ANAHTAR, 'utf8'));
   const { initializeApp, cert } = require('firebase-admin/app');
   const app = initializeApp(demo ? { projectId: anahtar.project_id } : { credential: cert(anahtar) });
-  const fire = require('firebase-admin/firestore').getFirestore(app), auth = require('firebase-admin/auth').getAuth(app);
+  const fire = require('firebase-admin/firestore').getFirestore(app);
   const depo = require('./depo')(fire);
   const durum = await depo.durum(), yayin = !demo && !var_('--resimsiz');
 
@@ -103,14 +103,5 @@ async function main() {
   const r = await depo.ilkYukleme(DB, harita);
   await depo.temizle();
   console.log(`Yüklendi: ${r.parca} parça, ${r.raf} raf, ${r.yerlesim} yer kaydı.`);
-
-  const { users } = await auth.listUsers(1000);
-  if (!users.some((u) => u.customClaims?.rol === 'yonetici')) {
-    console.log('\nYönetici hesabı (diğer kullanıcıları uygulamanın menüsünden ekleyeceksiniz):');
-    const email = process.env.YONETICI || await sor('E-posta: '), password = process.env.SIFRE || await sor('Şifre (en az 6 karakter): ');
-    const u = await auth.getUserByEmail(email).then((x) => auth.updateUser(x.uid, { password }), () => auth.createUser({ email, password }));
-    await auth.setCustomUserClaims(u.uid, { rol: 'yonetici' });
-    console.log('Yönetici hesabı hazır.');
-  }
 }
 main().then(() => process.exit(0), (e) => { console.error('\nHATA:', e.message); process.exit(1); });
