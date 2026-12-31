@@ -34,7 +34,8 @@ async function resimleriHazirla(yollar) {
   const isci = async () => {
     while (i < yollar.length) {
       const yol = yollar[i++], dosya = catalog.resolveImage(yol);
-      if (++n % 500 === 0) console.log(`  ${n} / ${yollar.length} resim`);
+      const no = ++n; // geçici dosya adı için: içeriği aynı iki resim aynı anda hazırlanabilir
+      if (no % 500 === 0) console.log(`  ${no} / ${yollar.length} resim`);
       try {
         const st = fs.statSync(dosya), im = `${st.size}-${Math.round(st.mtimeMs)}`;
         let ad = kayit[yol]?.im === im ? kayit[yol].ad : null;
@@ -43,7 +44,7 @@ async function resimleriHazirla(yollar) {
         for (const [k, px, q] of [['b', 1200, 80], ['k', 240, 72]]) {
           const hedef = path.join(YAYIN, k, ad + '.webp');
           if (fs.existsSync(hedef)) continue;
-          const gecici = `${hedef}.${n}.tmp`;
+          const gecici = `${hedef}.${no}.tmp`;
           await sharp(buf || dosya).rotate().resize(px, px, { fit: 'inside', withoutEnlargement: true }).webp({ quality: q }).toFile(gecici);
           fs.renameSync(gecici, hedef);
         }
