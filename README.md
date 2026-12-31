@@ -143,11 +143,11 @@ Aynı uygulamanın internetten, girişle açılan hali. Ofisteki `baslat.bat` s�
 
 1. [Firebase konsolunda](https://console.firebase.google.com) proje açın (ücretsiz Spark planı yeter).
 2. **Authentication → Get started** deyin (yöntem seçmeniz gerekmez; sayfanın veriyi okuma izni için kullanılır). **Firestore Database → Create database**: *production mode*, konum `nam5 (United States)` (Netlify sunucusuna yakın olduğu için kayıtlar hızlı olur). **Hosting → Get started**'a girip adımları geçin.
-3. **Project settings → Service accounts → Generate new private key**. İnen dosyayı `firebase-anahtar.json` adıyla proje klasörüne (ya da içindeki `firebase` klasörüne) koyun. **Bu dosyayı kimseyle paylaşmayın, GitHub'a yüklemeyin.**
+3. **Project settings → Service accounts → Generate new private key**. İnen dosyayı `firebase-anahtar.json` adıyla proje klasörüne (ya da içindeki `firebase` klasörüne) koyun. **Bu dosyayı kimseyle paylaşmayın, GitHub'a yüklemeyin.** Yükleme `PERMISSION_DENIED` verirse [IAM sayfasında](https://console.cloud.google.com/iam-admin/iam) `firebase-adminsdk` hesabına **Cloud Datastore User** rolünü ekleyin.
 4. Ofis bilgisayarında programı `baslat.bat` ile bir kez açıp kapatın, sonra **`bulut-yukle.bat`** dosyasını çalıştırın. Firebase girişi için tarayıcı açar, resimleri küçültüp yükler ve `depo.db`'yi aktarır (dosyayı değiştirmez).
 5. [Netlify](https://app.netlify.com)'da **Add new project → Import an existing project → GitHub** ile bu depoyu seçin. Ortam değişkenleri:
    - `FIREBASE_ANAHTAR`: `firebase-anahtar.json` dosyasının bütün içeriği (gizli olarak işaretleyin)
-   - `FIREBASE_WEB_ANAHTAR`: Firebase'de **Project settings → General → Web API Key**
+   - `FIREBASE_WEB_ANAHTAR`: [Google Cloud'da](https://console.cloud.google.com/apis/credentials) proje seçiliyken **Browser key (auto created by Firebase)** satırındaki **Show key**
    - `GIRIS_KULLANICI` ve `GIRIS_SIFRE`: sitenin kullanıcı adı ve şifresi. Site internete açık olduğu için uzun ve tahmin edilmesi zor bir şifre seçin.
 
 ### Sonradan
