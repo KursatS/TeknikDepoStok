@@ -225,7 +225,7 @@ def main():
         cells[c['rack_id']][(c['zone'], c['r'], c['c'])] = c
     places_of = defaultdict(list)
     for p in st['places']:
-        if p['cell_id'] is not None:
+        if p['cell_id'] is not None and p['r'] >= 0:  # çekmeceli gözdeki ayrı koliler (r = -1) hariç
             places_of[p['cell_id']].append(p)
     for lst in places_of.values():
         lst.sort(key=lambda p: (p['r'], p['c']))

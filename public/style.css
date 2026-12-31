@@ -629,3 +629,30 @@ button.fit.more { cursor: pointer; color: var(--accent-ink); }
 .lblwarn summary { cursor: pointer; }
 .lblwarn ul { margin: 6px 0 0; padding-left: 20px; color: var(--ink-2); max-height: 200px; overflow: auto; }
 .lblerr { font-size: 13px; color: var(--danger); }
+
+/* ---------- okutarak parça ekleme (el terminali) ---------- */
+.scan .flabel { display: block; margin: 0 0 6px; font-weight: 600; color: var(--ink-2); }
+.scan-search, .scan-in { width: 100%; height: 48px; font-size: 17px; }
+.scan-list { max-height: 46vh; overflow: auto; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--r2); }
+.scan-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.scan-opt:last-child { border-bottom: 0; }
+.scan-opt:hover, .scan-opt.sel { background: var(--sunk); }
+.scan .grow { flex: 1; min-width: 0; }
+.scan .sub { font-size: 13.5px; color: var(--ink-2); }
+.scan-where { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 22px; }
+.scan-where .ic { color: var(--accent); }
+.scan-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.scan-kind { display: flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border: 2px solid var(--line-2); border-radius: var(--r2); background: var(--surface); color: var(--ink); font: 650 16px var(--font); cursor: pointer; }
+.scan-kind.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.scan-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.scan-in { flex: 1; min-width: 0; border: 2px solid var(--accent); font-weight: 650; }
+.scan-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: var(--r1); }
+.scan-item.last { padding: 12px 10px; }
+.scan-item.last .pn { font-size: 18px; }
+.scan-item .pn { font-weight: 650; overflow-wrap: anywhere; }
+.scan-item.warn { border-left-color: var(--accent); }
+.scan-item.err { border-left-color: var(--danger); background: var(--danger-soft); }
+.scan-item.gone { border-left-color: var(--line-2); opacity: .6; }
+.scan-code { font-weight: 700; color: var(--accent-ink); }
+.scan-here { margin-top: 14px; }
+.scan-here summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }

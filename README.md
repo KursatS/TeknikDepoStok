@@ -58,6 +58,14 @@ Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça
 
 Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır; "Parça ekle" ile katalogdan parça bağlanır. İçinde parça olan bir yer silinemez (önce parçaları çıkarın).
 
+**Okutarak parça ekleme (el terminali):** telefonda ana ekrandaki, bilgisayarda **⋯** menüsündeki **Okutarak parça ekle** düğmesi. Konumu yazarak arayın (`d10`, `e üst`, `yer 1`), **Koli** veya **Çekmece** seçin, sonra PN'leri peş peşe okutun.
+- Her okutulan PN için o bölümde boş koli/çekmece kullanılır, boş yoksa bir tane daha açılır. Çekmeceli gözde koli okutulursa koliler çekmecelerin üstünde ayrı bir sıra olur.
+- Aynı PN o bölümde zaten varsa yeni yer açılmaz, uyarı verir; ikinci kolisi varsa **Bir koli daha aç** deyin. Yanlış okutma **Geri al** ile silinir.
+- Katalogda olmayan PN yeni parça olarak açılır (adı sonradan yazılır). PN'e benzemeyen barkod kaydedilmez.
+- Terminal klavye gibi yazmalıdır (barkod uygulamasında "klavye çıkışı"); sonunda Enter göndermesi şart değildir. Terminalsiz girmek için **Elle yaz**.
+
+**Hazır listeden doldurma:** proje klasörüne konan `depo-doldur.json` bir kez uygulanır (önce veritabanı yedeği alınır), sonra adı değişir ve yanına rapor yazılır. Biçim: `{ "satirlar": [{ "pn": "9.01.4980", "ad": "", "konum": "D10" }], "bosalt": ["D10"] }`. `bosalt` içindeki gözlerde listede olmayan kayıtlar silinir. Konum `H UST` (raf üstü) veya `H DIP` (raf dibi) da olabilir.
+
 **Parça taşıma:** yer panelinde parçanın yanındaki **Taşı** (veya birden çok parça varsa **Hepsini taşı**) düğmesine basın; hedef yeri listeden arayın ya da **Rafta tıklayarak seç** deyip raftaki çekmeceye/kutuya tıklayın. Parça detayında da her yerin yanında **Taşı** vardır.
 
 **Çekmeceleri sürükle-bırak:** rafta bir çekmeceyi (kutu, açık raf) tutup başka bir çekmecenin üstüne bırakınca ikisinin içeriği yer değiştirir. Yanlışlıkla olduysa çıkan bildirimdeki **Geri al** ile düzeltilir.
