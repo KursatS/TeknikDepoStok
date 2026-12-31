@@ -10,11 +10,11 @@ const popRank = (key) => idx.popular.get(key) ?? Infinity;
 
 // Aramanın içinde bir model adı geçiyor mu? "qrevo s ana fırça" -> { key: 'qrevos', rest: ['ana','fırça'] }
 function parseModelQuery(qs) {
-  const toks = String(qs || '').split(/[\s\-]+/).map(modelKey).filter(Boolean);
+  const raw = cleanQuery(qs).split(/[\s\-]+/).filter(modelKey), toks = raw.map(modelKey); // raw: ekranda yazıldığı gibi görünsün
   for (let len = toks.length; len > 0; len--) {
     for (let i = 0; i + len <= toks.length; i++) {
       const key = toks.slice(i, i + len).join('');
-      if (key.length >= 2 && /[a-z]/.test(key) && idx.modelName.has(key)) return { key, rest: [...toks.slice(0, i), ...toks.slice(i + len)] };
+      if (key.length >= 2 && /[a-z]/.test(key) && idx.modelName.has(key)) return { key, before: raw.slice(0, i), after: raw.slice(i + len), rest: [...raw.slice(0, i), ...raw.slice(i + len)] };
     }
   }
   return null;
@@ -36,25 +36,34 @@ function shelfForModel(key) {
 
 // Seçili kategori ve yazılan metne göre süzülmüş liste. f: { model, cat, text }
 function modelList(f) {
-  const toks = String(f.text || '').split(/\s+/).map(norm).filter(Boolean);
-  return shelfForModel(f.model).filter((p) => (!f.cat || p.category === f.cat) && toks.every((t) => p._hay.includes(t)));
+  const m = partMatcher(f.text);
+  const list = shelfForModel(f.model).filter((p) => (!f.cat || (p.category || 'Diğer') === f.cat) && m.test(p));
+  return m.empty ? list : list.map((p) => [m.rank(p), p]).sort((a, b) => a[0] - b[0]).map((x) => x[1]); // "anakart": önce anakartın kendisi
 }
 
 // Arama listesinin başında gösterilecek model satırları
 function modelSuggestions(qs) {
   const pm = parseModelQuery(qs);
-  const full = String(qs || '').split(/[\s\-]+/).map(modelKey).join('');
+  const full = cleanQuery(qs).split(/[\s\-]+/).map(modelKey).join('');
   const keys = [];
   if (pm) keys.push(pm.key);
   if (full.length >= 3 && /[a-z]/.test(full)) {
-    const more = [...idx.modelName.keys()].filter((k) => k !== pm?.key && k.startsWith(full) && shelfForModel(k).length);
+    const more = [...idx.modelName.keys()].filter((k) => k !== pm?.key && k.startsWith(full));
     keys.push(...more.sort((a, b) => (popRank(a) - popRank(b)) || shelfForModel(b).length - shelfForModel(a).length).slice(0, 4));
   }
-  const text = pm && pm.rest.length ? pm.rest.join(' ') : '';
-  return keys.map((key, i) => {
-    const t = i === 0 && pm ? text : '';
-    return { key, label: idx.modelName.get(key), text: t, n: modelList({ model: key, text: t }).length };
-  }).filter((m) => m.n);
+  // "s7 max anakart": S7 Max diye bir model yoksa adı böyle başlayanlar da önerilsin (S7 MaxV · anakart)
+  const near = new Map();
+  if (pm?.after.length && !idx.modelName.has(full)) {
+    const start = pm.key + modelKey(pm.after[0]), text = [...pm.before, ...pm.after.slice(1)].join(' ');
+    for (const k of [...idx.modelName.keys()].filter((k) => k.startsWith(start) && !keys.includes(k)).sort((a, b) => popRank(a) - popRank(b) || 0).slice(0, 4)) near.set(k, text);
+  }
+  const text = pm ? pm.rest.join(' ') : '';
+  const row = (key, t) => {
+    const m = partMatcher(t);
+    return { key, label: idx.modelName.get(key), text: t, n: modelList({ model: key, text: t }).length, all: partsForModel(key).filter(m.test).length };
+  };
+  return [...keys.map((key, i) => row(key, i === 0 && pm ? text : '')), ...[...near].map(([key, t]) => row(key, t))]
+    .filter((m) => m.n || m.all);
 }
 
 // "Ana fırça kapağı · Pearl S · Global" -> "Ana fırça kapağı"
