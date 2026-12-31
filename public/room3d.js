@@ -297,9 +297,18 @@ function buildCell(batch, cell, x0, w, y0, hgt, D, hasBack) {
     for (let i = 0; i < n; i++) batch.place(s, s * hk, s, x0 + 6 + s / 2 + i * (s + 3), y0 + s * hk / 2 + 0.8, D / 2 - 6 - s / 2, C.item, data);
     return;
   }
-  const rows = cell.layout.length || 1;
-  const rowH = (hgt - 2) / rows;
+  const extra = cell.kind === 'drawer' ? cell.boxes || 0 : 0; // çekmecelerin üstünde ayrıca duran koliler
+  const fullH = hgt;
+  const rowH = (hgt - 2) / ((cell.layout.length || 1) + (extra ? 1 : 0));
   let i = 0;
+  if (extra) {
+    hgt -= rowH; // çekmece kasası bir sıra alçalır
+    const bw = inner / extra, bh = rowH - 3, bd = D * (hasBack ? 0.55 : 0.75);
+    for (let c = 0; c < extra; c++) {
+      const pl = places[i++]; if (!pl) continue;
+      batch.place(bw - 2, bh, bd, x0 + 2 + bw * c + bw / 2, y0 + fullH - rowH + bh / 2, D / 2 - bd / 2 - 2, C.box, { place: pl.id, cell: cell.id, code: pl.code, n: pl.n });
+    }
+  }
   if (cell.kind === 'drawer') {
     const bd = D * (hasBack ? 0.62 : 0.85);
     batch.add(inner, hgt - 2, bd, cx, y0 + (hgt - 2) / 2 + 1, D / 2 - bd / 2 - 2, C.cabinet, { cell: cell.id, code: cell.code });

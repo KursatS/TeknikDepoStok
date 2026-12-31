@@ -5,6 +5,9 @@ depo.db-*
 *.sqlite
 *.sqlite3
 
+# Rafa yerleştirilecek hazır PN listesi ve raporu (şirket verisi)
+depo-doldur*
+
 # Yedekler ve günlükler
 depo-yedek-*.db
 *.log

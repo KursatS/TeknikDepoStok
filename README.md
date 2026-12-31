@@ -61,6 +61,14 @@ Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça
 
 Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır; "Parça ekle" ile katalogdan parça bağlanır. İçinde parça olan bir yer silinemez (önce parçaları çıkarın).
 
+**Okutarak parça ekleme (el terminali):** telefonda ana ekrandaki, bilgisayarda **⋯** menüsündeki **Okutarak parça ekle** düğmesi. Konumu yazarak arayın (`d10`, `e üst`, `yer 1`), **Koli** veya **Çekmece** seçin, sonra PN'leri peş peşe okutun.
+- Her okutulan PN için o bölümde boş koli/çekmece kullanılır, boş yoksa bir tane daha açılır. Çekmeceli gözde koli okutulursa koliler çekmecelerin üstünde ayrı bir sıra olur.
+- Aynı PN o bölümde zaten varsa yeni yer açılmaz, uyarı verir; ikinci kolisi varsa **Bir koli daha aç** deyin. Yanlış okutma **Geri al** ile silinir.
+- Katalogda olmayan PN yeni parça olarak açılır (adı sonradan yazılır). PN'e benzemeyen barkod kaydedilmez.
+- Terminal klavye gibi yazmalıdır (barkod uygulamasında "klavye çıkışı"); sonunda Enter göndermesi şart değildir. Terminalsiz girmek için **Elle yaz**.
+
+**Hazır listeden doldurma:** proje klasörüne konan `depo-doldur.json` bir kez uygulanır (önce veritabanı yedeği alınır), sonra adı değişir ve yanına rapor yazılır. Biçim: `{ "satirlar": [{ "pn": "9.01.4980", "ad": "", "konum": "D10" }], "bosalt": ["D10"] }`. `bosalt` içindeki gözlerde listede olmayan kayıtlar silinir. Konum `H UST` (raf üstü) veya `H DIP` (raf dibi) da olabilir.
+
 **Parça taşıma:** yer panelinde parçanın yanındaki **Taşı** (veya birden çok parça varsa **Hepsini taşı**) düğmesine basın; hedef yeri listeden arayın ya da **Rafta tıklayarak seç** deyip raftaki çekmeceye/kutuya tıklayın. Parça detayında da her yerin yanında **Taşı** vardır.
 
 **Çekmeceleri sürükle-bırak:** rafta bir çekmeceyi (kutu, açık raf) tutup başka bir çekmecenin üstüne bırakınca ikisinin içeriği yer değiştirir. Yanlışlıkla olduysa çıkan bildirimdeki **Geri al** ile düzeltilir.
@@ -90,6 +98,8 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 **Göz numaralama yönü:** göz numaraları sütun sütun gider (1, 2, 3 üst üste, 4 yandaki sütunun üstü). Varsayılan olarak rafa önden bakınca sol üstten başlar; arka arkaya duran raflarda karşı rafın numarası pencere tarafından başlasın diye raf ayarlarından (rafta Düzenle → Ayarlar) **Numaralama sağdan başlasın** işaretlenir.
 
 **Sayım dosyasını aktarma:** `python tools/sayim-aktar.py` (deneme, hiçbir şey değiştirmez) ve `--apply` (uygular). Sunucu çalışırken DEPO_SAYIM.xlsx'teki raf konumlarına göre parçaları gözlere koyar; katalogda olmayanları ekler, uygun olmayan satırları `DEPO_SAYIM_RAPOR.txt` dosyasına yazar. Seçenekler dosyanın başındaki açıklamada.
+
+**Çekmece etiketi:** **⋯ → Çekmece etiketi oluştur** ile depo sayım Excel'ini (`.xlsx`) seçin; PDF olarak rafın tamamını, tek çekmeceyi (satırdaki **PDF**) veya işaretlediğiniz çekmeceleri indirin. Sayfa 4×4 inçtir, üstte ve altta birer etiket (4×2 inç) vardır: PN, isim, Code 128 barkod ve tarih. **Yazdırırken kağıt 4×4 inç, ölçek %100 olmalı.** PN, ad ve konum sütunları başlıklarından bulunur; başlık yoksa B, C, D sütunları okunur. Excel yalnız okunur, depodaki kayıtlar değişmez.
 
 **Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca büyük yer kodu, rafın önden çizimi ve gözün içindeki çekmece dizilimi görünür (bulunan yer turuncu); **3B'de göster** odayı o çekmeceye bakarak açar. Telefonun geri tuşu listeye döner.
 

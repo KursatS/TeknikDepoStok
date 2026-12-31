@@ -102,6 +102,8 @@ addCol('parts', 'category', "TEXT NOT NULL DEFAULT ''");
 addCol('racks', 'rev', 'INTEGER NOT NULL DEFAULT 0');
 // Karışık bölme: göz (veya boydan boya bir sıra) numaralı çekmece yerine tek alan; not aramada bulunur
 addCol('cells', 'note', "TEXT NOT NULL DEFAULT ''");
+// Çekmeceli gözde kasanın üstünde/yanında ayrıca duran koli sayısı (places.r = -1)
+addCol('cells', 'boxes', 'INTEGER NOT NULL DEFAULT 0');
 addCol('parts', 'name_en', "TEXT NOT NULL DEFAULT ''");
 // "Burada yok": parça kayıtlı yerinde bulunamadıysa işaretlendiği tarih (kayıt silinmez)
 addCol('place_parts', 'missing', "TEXT NOT NULL DEFAULT ''");
@@ -187,6 +189,7 @@ const cellLayout = (kind, layout) => {
 const cellPositions = (cell) => {
   if (isSingle(cell.kind)) return [[0, 0]];
   const out = [];
+  if (cell.kind === 'drawer') for (let c = 0; c < (cell.boxes || 0); c++) out.push([-1, c]);
   parseLayout(cell.layout).forEach((n, r) => { for (let c = 0; c < n; c++) out.push([r, c]); });
   return out.length ? out : [[0, 0]];
 };
@@ -209,6 +212,7 @@ function placeCode(placeId) {
   const main = q(`SELECT id FROM rooms ORDER BY sort, id LIMIT 1`).get();
   const base = (room && main && room.id !== main.id ? room.name + ' › ' : '') + cellCode(cell, rack);
   if (isSingle(cell.kind)) return base;
+  if (p.r < 0) return `${base} · Kutu ${p.c + 1}`; // çekmeceli gözdeki ayrı koli
   if (cell.kind === 'drawer') return `${base} · Çekmece ${rowLetter(p.r)}${p.c + 1}`;
   const pos = cellPositions(cell);
   return pos.length === 1 ? `${base} · Kutu` : `${base} · Kutu ${pos.findIndex(([r, c]) => r === p.r && c === p.c) + 1}`;
@@ -250,7 +254,7 @@ function gatherParts(fromPlaceIds, toPlaceId) {
     q(`DELETE FROM place_parts WHERE place_id = ?`).run(id);
   }
 }
-const firstPlace = (cellId) => q(`SELECT id FROM places WHERE cell_id = ? ORDER BY r, c LIMIT 1`).get(cellId)?.id;
+const firstPlace = (cellId) => q(`SELECT id FROM places WHERE cell_id = ? AND r >= 0 ORDER BY r, c LIMIT 1`).get(cellId)?.id;
 function ensureRackCells(rackId) {
   const rk = q(`SELECT * FROM racks WHERE id = ?`).get(rackId);
   const cells = q(`SELECT * FROM cells WHERE rack_id = ?`).all(rackId);
@@ -349,13 +353,14 @@ if (addCol('racks', 'back', 'INTEGER NOT NULL DEFAULT 0')) tx(() => {
     ensureRackCells(r.id);
   }
 });
+function backupDb() {
+  const file = path.join(path.dirname(DB_FILE), `depo-yedek-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}.db`);
+  fs.copyFileSync(DB_FILE, file, fs.constants.COPYFILE_EXCL);
+  return file;
+}
 require('./tools/yerlesim-2026-12')({
   q, tx, addRack,
-  backup: () => {
-    const file = path.join(path.dirname(DB_FILE), `depo-yedek-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}.db`);
-    fs.copyFileSync(DB_FILE, file, fs.constants.COPYFILE_EXCL);
-    return file;
-  },
+  backup: backupDb,
 });
 
 // ---- PN biçimi 09.01.4980 -> 9.01.4980 (tek seferlik; aynı PN yeni biçimde zaten varsa eski kayda dokunulmaz) ----
@@ -523,7 +528,8 @@ route('PUT', '/api/cells/:id', ({ params, body }) => tx(() => {
   const note = kind !== 'mixed' ? '' : body.note != null ? str(body.note).slice(0, 80) : c.note;
   // karışık bölmeye çevrilirken çekmecelerdeki parçalar tek alana toplanır
   if (kind === 'mixed' && c.kind !== 'mixed') gatherParts(cellPlaceIds(c.id), firstPlace(c.id));
-  q(`UPDATE cells SET kind = ?, layout = ?, label = ?, note = ? WHERE id = ?`).run(kind, JSON.stringify(layout), body.label != null ? str(body.label) : c.label, note, c.id);
+  const boxes = kind !== 'drawer' ? 0 : body.boxes != null ? Math.max(0, Math.min(30, parseInt(body.boxes, 10) || 0)) : c.boxes;
+  q(`UPDATE cells SET kind = ?, layout = ?, label = ?, note = ?, boxes = ? WHERE id = ?`).run(kind, JSON.stringify(layout), body.label != null ? str(body.label) : c.label, note, boxes, c.id);
   syncCellPlaces(q(`SELECT * FROM cells WHERE id = ?`).get(c.id));
   return { ok: true };
 }));
@@ -568,6 +574,15 @@ route('PUT', '/api/places/:id/parts/:part/missing', ({ params, body }) => {
   if (!r.changes) throw new HttpError(404, 'Bu parça artık bu yerde kayıtlı değil');
   return { ok: true };
 });
+// El terminaliyle okutma: { cell_id, kind: 'box' | 'drawer', pn, force } veya yerdeki alan için { place_id, pn }
+const yerlestir = require('./tools/yerlestir')({ q, tx, HttpError, syncCellPlaces, placeCode, foundAt, backup: backupDb, bump });
+route('POST', '/api/scan', ({ body }) => { const r = yerlestir.scan(body); if (r.created) groupsCache = null; return r; });
+// Klasöre konan depo-doldur.json bir kez uygulanır (program açıkken de fark edilir)
+const FILL_FILE = path.join(path.dirname(DB_FILE), 'depo-doldur.json');
+const checkFill = () => { try { if (yerlestir.applyFile(FILL_FILE)) groupsCache = null; } catch (e) { console.error('depo-doldur.json uygulanamadı:', e.message); } };
+checkFill();
+setInterval(checkFill, 15000).unref();
+
 // Parça taşıma: seçilen parçaları (boşsa hepsini) bir yerden başka bir yere
 // İki yerin (çekmece, kutu, açık raf) içeriğini yer değiştir: raftaki sürükle-bırak
 route('POST', '/api/places/:id/swap', ({ params, body }) => tx(() => {
@@ -737,6 +752,7 @@ route('POST', '/api/parts/import', ({ body }) => tx(() => {
 // Katalog kodu -> depo PN biçimi (9.01.4980; gruplar PN_FORMAT'a göre sıfırla doldurulur, eski 09.01.4980 yazımı da çevrilir)
 const padPn = (code) => toPn(String(code).split('.').map((g, i) => g.padStart(PN_FORMAT[i] || g.length, '0')).join('.'));
 const catalog = require('./tools/catalog');
+const etiket = require('./tools/etiket');
 const shortMachine = (m) => (m.name || m.title || m.code).split('-')[0].trim();
 route('GET', '/api/catalog/packages', () => catalog.packageInfo());
 route('POST', '/api/catalog/import', () => {
@@ -809,6 +825,12 @@ async function handle(req, res) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, buf);
       return send(res, 200, { ok: true });
+    }
+    // Çekmece etiketi: sayım Excel'i (ham gövde) -> satırlar; seçilen satırlar -> PDF. Veritabanına dokunmaz.
+    if (url.pathname === '/api/etiket/excel' && req.method === 'POST') return send(res, 200, etiket.readExcel(await readBody(req, 40e6)));
+    if (url.pathname === '/api/etiket/pdf' && req.method === 'POST') {
+      const { labels } = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      return send(res, 200, etiket.makePdf(labels), { 'Content-Type': 'application/pdf' });
     }
     if (url.pathname.startsWith('/api/')) {
       const raw = (await readBody(req)).toString('utf8');

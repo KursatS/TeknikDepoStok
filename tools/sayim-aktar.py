@@ -65,8 +65,8 @@ def read_sheet(path, sheet_index=0):
 
 def norm_pn(s):
     s = (s or '').strip()
-    m = re.fullmatch(r'(\d{1,2})\.(\d{2})\.(\d{4})', s)  # Excel baştaki sıfırı atmış: 9.01.3509 -> 09.01.3509
-    return '%02d.%s.%s' % (int(m[1]), m[2], m[3]) if m else s
+    m = re.fullmatch(r'(\d{1,2})\.(\d{2})\.(\d{4})', s)  # depo biçimi 9.01.3509; eski 09.01.3509 yazımı da çevrilir
+    return '%d.%s.%s' % (int(m[1]), m[2], m[3]) if m else s
 
 
 def parse_konum(k):
@@ -144,7 +144,7 @@ def main():
         if loc[1] not in racks:
             bad_loc.append((rn, raw_pn, konum + ' (planda bu raf yok)')); continue
         pn = norm_pn(raw_pn)
-        if not re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', pn):
+        if not re.fullmatch(r'\d\.\d{2}\.\d{4}', pn):
             bad_pn.append((rn, raw_pn, name, konum)); continue
         if pn not in part_by_pn and pn not in new_parts:
             new_parts[pn] = name or NO_NAME
@@ -225,7 +225,7 @@ def main():
         cells[c['rack_id']][(c['zone'], c['r'], c['c'])] = c
     places_of = defaultdict(list)
     for p in st['places']:
-        if p['cell_id'] is not None:
+        if p['cell_id'] is not None and p['r'] >= 0:  # çekmeceli gözdeki ayrı koliler (r = -1) hariç
             places_of[p['cell_id']].append(p)
     for lst in places_of.values():
         lst.sort(key=lambda p: (p['r'], p['c']))
