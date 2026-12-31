@@ -11,7 +11,8 @@ const { spawnSync } = require('node:child_process');
 
 const KOK = path.join(__dirname, '..');
 const DB = process.env.DEPO_DB || path.join(KOK, 'depo.db');
-const ANAHTAR = path.join(KOK, 'firebase-anahtar.json');
+// anahtar proje klasöründe ya da içindeki firebase/ klasöründe olabilir
+const ANAHTAR = ['firebase-anahtar.json', 'firebase/firebase-anahtar.json'].map((f) => path.join(KOK, f)).find((f) => fs.existsSync(f));
 const RESIM = path.join(__dirname, 'resim'), YAYIN = path.join(RESIM, 'yayin'), KAYIT = path.join(RESIM, 'kayit.json');
 const var_ = (a) => process.argv.includes(a);
 const demo = process.env.FIRESTORE_EMULATOR_HOST;
@@ -64,7 +65,7 @@ function yayinla(proje, neler) {
 }
 
 async function main() {
-  if (!demo && !fs.existsSync(ANAHTAR)) throw new Error('firebase-anahtar.json bu klasörde yok (README: Bulut sürümü).');
+  if (!demo && !ANAHTAR) throw new Error('firebase-anahtar.json bu klasörde yok (README: Bulut sürümü).');
   const anahtar = demo ? { project_id: 'demo-teknikdepo' } : JSON.parse(fs.readFileSync(ANAHTAR, 'utf8'));
   const { initializeApp, cert } = require('firebase-admin/app');
   const app = initializeApp(demo ? { projectId: anahtar.project_id } : { credential: cert(anahtar) });

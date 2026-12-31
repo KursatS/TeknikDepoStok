@@ -6,11 +6,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node --no-warnings server.js",
-    "kamera-indeks": "node --no-warnings tools/build-index.js",
     "bulut-derle": "node bulut/derle.js"
   },
   "dependencies": {
-    "@huggingface/transformers": "3.5.1",
     "firebase-admin": "14.7.0"
   },
   "devDependencies": {

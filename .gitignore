@@ -23,7 +23,7 @@ Thumbs.db
 # Roborock katalog paketi (1 GB+ resim) - repoya girmez
 export/
 
-# Kamera modeli/indeksi (büyük, kamera-hazirla.bat ile oluşur) ve HTTPS sertifikası (gizli anahtar)
+# Kaldırılan kamera özelliğinden kalan klasörler (görüntü modeli, HTTPS gizli anahtarı) - repoya girmez
 models/
 cert/
 
@@ -37,6 +37,7 @@ katalog/
 
 # Bulut sürümü: Firebase gizli anahtarı ASLA repoya girmez; hazırlanan sayfa ve resimler
 firebase-anahtar.json
+/firebase/
 *firebase-adminsdk*.json
 .env*
 .netlify/
