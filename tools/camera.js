@@ -87,6 +87,8 @@ function partMap(db) {
   if (state.partMap) return state.partMap;
   const m = new Map();
   for (const p of db.prepare(`SELECT id, pn, name, category, models, json_extract(images, '$[0]') AS img FROM parts`).all()) m.set(p.pn, p);
+  // eski indeks dosyalarında PN 09.01.4980 biçimindedir
+  for (const p of [...m.values()]) m.set('0' + p.pn, p);
   state.partMap = m;
   return m;
 }

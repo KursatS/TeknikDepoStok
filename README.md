@@ -35,7 +35,11 @@ Türkiye'de olmayan veya serviste onarılmayan modeller `tools/gizli-modeller.tx
 
 `tools/populer-modeller.txt` Türkiye'de çok satılan modellerin sıralı listesidir: **Uyduğu modeller** satırında önce bunlar görünür, diğerleri **+N model daha** düğmesinin arkasında kalır.
 
-`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`09.01.1104 = S7 MaxV`).
+`tools/model-esleri.txt` katalogda yalnız Çin adıyla geçen cihazları bizdeki adına bağlar (`T7 Pro = S6 MaxV`); solda PN yazılırsa model yalnız o parçaya eklenir (`9.01.1104 = S7 MaxV`).
+
+## PN biçimi
+
+Parça numaraları `0.00.0000` biçimindedir (örn. `9.01.4252`), Roborock kataloğu ve sayım Excel'leriyle aynı. Eski `09.01.4252` yazımıyla aramak da çalışır; eski veritabanları açılışta bir kez yeni biçime çevrilir.
 
 ## Parça adları
 
@@ -48,11 +52,17 @@ Parça adları katalogdaki İngilizce addan şu biçimde üretilir: `Ana fırça
 - **Göz içeriği:** açık raf (parçalar doğrudan), kutu(lar), çekmeceli kasa (her sırada farklı çekmece sayısı olabilir, örn. `6, 6, 4, 2`) veya karışık.
 - **Karışık bölme:** parçaların tek tek dizilmediği yerler (örn. çıkma parçalar). Rafta **Düzenle** → göze tıklayın → **Karışık** → not yazın ("Saros çıkma parçaları"). **Bütün sıra boydan boya tek bölme olsun** işaretlenirse o sıra tek alan olur ("C rafı alt sıra"); diğer gözlerin numaraları değişmez, oradaki parça kayıtları kaybolmaz. Arama kutusuna notu yazınca yeri bulunur; parçaları tek tek girmek gerekmez. Geri almak için sıraya tıklayıp **Sırayı gözlere ayır**.
 - **Raf üstü** ("A raf üstü") ve **raf dibi** ("A raf dibi") ayrı konumlardır.
+- **Raf arkası** ("H raf arkası üst sıra"): sırt sırta duran iki rafın arasındaki boşluk, her kat ayrı yerdir. Raf ayarlarından (**Düzenle → Ayarlar → Raf arkasında da parça var**) açılıp kapatılır.
+- **Yerdeki alanlar** ("Yer 1"): yerde duran cihaz ve koliler için. Planda **Düzenle → Yer** ile eklenir. Alana tıklayınca adı ve orada duran cihazlar yazılır; not aramada bulunur, istenirse parça da bağlanır.
 - Konum örneği: `A-4 · Çekmece B3`, başka depoda `Yan depo › B-2 · Kutu 1`
 
 Normal modda bir göze, kutuya veya çekmeceye tıklayınca içindeki parçalar açılır; "Parça ekle" ile katalogdan parça bağlanır. İçinde parça olan bir yer silinemez (önce parçaları çıkarın).
 
 **Parça taşıma:** yer panelinde parçanın yanındaki **Taşı** (veya birden çok parça varsa **Hepsini taşı**) düğmesine basın; hedef yeri listeden arayın ya da **Rafta tıklayarak seç** deyip raftaki çekmeceye/kutuya tıklayın. Parça detayında da her yerin yanında **Taşı** vardır.
+
+**Çekmeceleri sürükle-bırak:** rafta bir çekmeceyi (kutu, açık raf) tutup başka bir çekmecenin üstüne bırakınca ikisinin içeriği yer değiştirir. Yanlışlıkla olduysa çıkan bildirimdeki **Geri al** ile düzeltilir.
+
+**Arama önerilerinin sırası:** tam PN eşleşmesi en üstte; sonra depoda yeri olan parçalar, sonra PN ailesine göre `9.01`, `9.02`, `9.06`, `8.02`, `8.06`, `8.04`, diğerleri (sıra `public/app.js` içindeki `PN_FAMILIES` listesindedir).
 
 **Son aramalar:** boş arama kutusuna tıklayınca bu bilgisayarda son açılan 10 parça listelenir.
 
@@ -77,6 +87,8 @@ Plan kısayolları (Düzenle açık, bir raf veya nesne seçiliyken):
 **Göz numaralama yönü:** göz numaraları sütun sütun gider (1, 2, 3 üst üste, 4 yandaki sütunun üstü). Varsayılan olarak rafa önden bakınca sol üstten başlar; arka arkaya duran raflarda karşı rafın numarası pencere tarafından başlasın diye raf ayarlarından (rafta Düzenle → Ayarlar) **Numaralama sağdan başlasın** işaretlenir.
 
 **Sayım dosyasını aktarma:** `python tools/sayim-aktar.py` (deneme, hiçbir şey değiştirmez) ve `--apply` (uygular). Sunucu çalışırken DEPO_SAYIM.xlsx'teki raf konumlarına göre parçaları gözlere koyar; katalogda olmayanları ekler, uygun olmayan satırları `DEPO_SAYIM_RAPOR.txt` dosyasına yazar. Seçenekler dosyanın başındaki açıklamada.
+
+**Çekmece etiketi:** **⋯ → Çekmece etiketi oluştur** ile depo sayım Excel'ini (`.xlsx`) seçin; PDF olarak rafın tamamını, tek çekmeceyi (satırdaki **PDF**) veya işaretlediğiniz çekmeceleri indirin. Sayfa 4×4 inçtir, üstte ve altta birer etiket (4×2 inç) vardır: PN, isim, Code 128 barkod ve tarih. **Yazdırırken kağıt 4×4 inç, ölçek %100 olmalı.** PN, ad ve konum sütunları başlıklarından bulunur; başlık yoksa B, C, D sütunları okunur. Excel yalnız okunur, depodaki kayıtlar değişmez.
 
 **Telefonda sade görünüm:** telefondan (dar ekrandan) açınca otomatik olarak sade arama ekranı gelir. PN veya parça adı yazınca sonuçlar hemen altta çıkar. Bir parçaya dokununca büyük yer kodu, rafın önden çizimi ve gözün içindeki çekmece dizilimi görünür (bulunan yer turuncu); **3B'de göster** odayı o çekmeceye bakarak açar. Telefonun geri tuşu listeye döner.
 

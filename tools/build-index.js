@@ -10,7 +10,7 @@ const catalog = require('./catalog');
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const LIMIT = Number(arg('--limit', 0));
 const MODEL = arg('--model', cam.MODEL_ID);
-const padPn = (code) => String(code).split('.').map((g, i) => g.padStart([2, 2, 4][i] || g.length, '0')).join('.');
+const padPn = (code) => String(code).split('.').map((g, i) => g.padStart([1, 2, 4][i] || g.length, '0')).join('.').replace(/^0+(\d)\./, '$1.');
 
 (async () => {
   if (!catalog.packages().length) { console.error('Katalog paketi bulunamadı (export/ veya katalog/<paket>/).'); process.exit(1); }
