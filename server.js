@@ -695,6 +695,7 @@ function similarIndex() {
   return similarCache.index;
 }
 function sameImage(a, b) {
+  if (module.exports.sameImage) return module.exports.sameImage(a, b); // bulutta resim dosyası yok, özetler karşılaştırılır
   const fa = catalog.resolveImage(a), fb = catalog.resolveImage(b);
   try { return !!fa && !!fb && fs.statSync(fa).size === fs.statSync(fb).size && fs.readFileSync(fa).equals(fs.readFileSync(fb)); } catch { return false; }
 }
@@ -864,6 +865,10 @@ async function handle(req, res) {
     if (!res.headersSent) send(res, Number.isInteger(e.code) ? e.code : 500, { error: e.message });
   }
 }
+
+// Bulut sürümü (bulut/depo.js) aynı kuralları kendi veritabanı kopyasıyla kullanır; o zaman sunucu açılmaz
+module.exports = { db, tx, routes, HttpError, etiket, ceviri, applyNames, altGroups, setVersion: (v) => { version = v; groupsCache = null; } };
+if (require.main !== module) return;
 
 // Aynı ağdaki diğer bilgisayar/telefonların kullanacağı adresler
 const lanIps = Object.values(require('node:os').networkInterfaces()).flat()

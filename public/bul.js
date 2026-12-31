@@ -74,7 +74,7 @@ function shortName(p) {
   return (seg.length >= 3 ? seg.slice(1, -1).join('-') : n).trim() || p.pn;
 }
 
-const photo = (p) => (p.img ? h('img', { class: 'mtile-img', src: imgUrl(p.img), loading: 'lazy', alt: '' }) : h('div', { class: 'mtile-img none' }, 'resim yok'));
+const photo = (p) => (p.img ? h('img', { class: 'mtile-img', src: imgUrl(p.img, true), loading: 'lazy', alt: '' }) : h('div', { class: 'mtile-img none' }, 'resim yok'));
 
 // Modelin parçaları: kategori düğmeleri + resimli kutular. f yerinde güncellenir; onChange raflardaki ışıkları yeniler.
 function modelView(f, { onOpen, onChange }) {

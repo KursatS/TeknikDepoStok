@@ -5,6 +5,16 @@
   "description": "Robot süpürge yedek parça depo yer gösterici",
   "main": "server.js",
   "scripts": {
-    "start": "node --no-warnings server.js"
+    "start": "node --no-warnings server.js",
+    "bulut-derle": "node bulut/derle.js"
+  },
+  "dependencies": {
+    "firebase-admin": "14.7.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "firebase": "13.5.1",
+    "sharp": "0.35.6"
   }
 }

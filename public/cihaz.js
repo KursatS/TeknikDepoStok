@@ -139,7 +139,7 @@ function openPhotos(list, at, onOpen) {
     // parçanın katalogdaki diğer resimleri
     api('GET', `/api/parts/${p.id}/detail`).then((d) => {
       if (!more.isConnected || d.images.length < 2) return;
-      more.replaceChildren(...d.images.map((src) => h('button', { type: 'button', onclick: () => { big.src = imgUrl(src); } }, h('img', { src: imgUrl(src), alt: '' }))));
+      more.replaceChildren(...d.images.map((src) => h('button', { type: 'button', onclick: () => { big.src = imgUrl(src); } }, h('img', { src: imgUrl(src, true), alt: '' }))));
     }).catch(() => {});
   };
   let x0 = null;

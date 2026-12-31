@@ -1467,9 +1467,10 @@ async function catalogSheet() {
     bar, status,
     h('div', { class: 'actions' }, btn('Kataloğa aktar', () => importCatalog(true), '', 'download'), )), catalogSheet);
 }
-const imgUrl = (rel) => '/img/' + rel.split('/').map(encodeURIComponent).join('/');
+// küçük: listede küçük kopya yeter (yalnız bulut sürümünde ayrı dosyadır)
+const imgUrl = (rel, kucuk) => window.TD_BULUT?.resim(rel, kucuk) ?? '/img/' + rel.split('/').map(encodeURIComponent).join('/');
 function thumb(p, size = 44) {
-  return p && p.img ? h('img', { class: 'thumb', src: imgUrl(p.img), loading: 'lazy', decoding: 'async', alt: '', style: `width:${size}px;height:${size}px`, onerror: (e) => (e.target.style.visibility = 'hidden') })
+  return p && p.img ? h('img', { class: 'thumb', src: imgUrl(p.img, true), loading: 'lazy', decoding: 'async', alt: '', style: `width:${size}px;height:${size}px`, onerror: (e) => (e.target.style.visibility = 'hidden') })
     : h('div', { class: 'thumb none', style: `width:${size}px;height:${size}px` });
 }
 
@@ -1524,7 +1525,7 @@ async function showPart(id) {
   const p = idx.part.get(id);
   const info = d.info || {};
   const big = h('img', { class: 'bigimg', src: d.images[0] ? imgUrl(d.images[0]) : '', alt: '', hidden: !d.images.length });
-  const gallery = d.images.length > 1 ? h('div', { class: 'gallery' }, d.images.map((src) => h('img', { src: imgUrl(src), loading: 'lazy', onclick: () => (big.src = imgUrl(src)) }))) : null;
+  const gallery = d.images.length > 1 ? h('div', { class: 'gallery' }, d.images.map((src) => h('img', { src: imgUrl(src, true), loading: 'lazy', onclick: () => (big.src = imgUrl(src)) }))) : null;
   const dim = (o) => (o && (o.length || o.width || o.height) ? `${o.length ?? '?'} × ${o.width ?? '?'} × ${o.height ?? '?'} mm` : null);
   const yes = (v) => (v === true ? 'Evet' : v === false ? 'Hayır' : null);
   const facts = [['Kategori', d.category], ['Ölçü', dim(info.dimensions_mm)], ['Ağırlık', info.weight_kg ? info.weight_kg + ' kg' : null],
@@ -1853,7 +1854,7 @@ function openMenu() {
     item('Yerinde bulunamayanlar' + (missingEntries().length ? ` (${missingEntries().length})` : ''), 'search', showMissing),
     item('Çekmece etiketi oluştur', 'tag', () => { if (found) clearSearch(); switchView('labels'); }),
     item('Depoları yönet', 'gear', editRooms),
-    item('Yedek indir', 'download', () => h('a', { href: '/api/backup', download: '' }).click()),
+    item('Yedek indir', 'download', () => (window.TD_BULUT ? window.TD_BULUT.yedek() : h('a', { href: '/api/backup', download: '' }).click())),
     item(dark ? 'Açık tema' : 'Koyu tema', dark ? 'sun' : 'moon', () => applyTheme(dark ? 'light' : 'dark')),
     item('Telefon görünümü', 'phone', () => setUi(true)));
   $('#menu').hidden = false; $('#menuBtn').setAttribute('aria-expanded', 'true');
